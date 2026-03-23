@@ -72,6 +72,7 @@ template <typename MODEL, typename OBS> class LocalEnsembleDA : public Applicati
 
   int execute(const eckit::Configuration & fullConfig) const override {
     std::unique_ptr<Geometry_> geometry;
+    std::unique_ptr<Geometry_> FCgeometry;
 
     // Instantiate ens_xx depending on whether we are running inline or not
     auto ens_xx = [&] {
@@ -249,7 +250,10 @@ template <typename MODEL, typename OBS> class LocalEnsembleDA : public Applicati
       eckit::LocalConfiguration outConfig(fullConfig, "output");
       for (size_t jj = 0; jj < nens; ++jj) {
         outConfig.set("member", jj+1);
-        ens_xx[jj].write(outConfig);
+//        ens_xx[jj].write(outConfig);
+        states_.emplace_back(((ens_xx[jj]).reverseTranspose(this->getComm(), *FCgeometry,
+          mymember, jj)));
+	states_[jj].write(outConfig);
       }
     }
 
@@ -398,7 +402,8 @@ template <typename MODEL, typename OBS> class LocalEnsembleDA : public Applicati
     eckit::YAMLConfiguration memberConf(confPath);
     eckit::LocalConfiguration fcstparams = eckit::LocalConfiguration(memberConf);
 
-    const Geometry_ FCgeometry(fcstparams.getSubConfiguration("geometry"), commMember);
+    //const Geometry_ FCgeometry(fcstparams.getSubConfiguration("geometry"), commMember);
+    FCgeometry = std::unique_ptr<Geometry_>(new Geometry_(fcstparams.getSubConfiguration("geometry"), commMember));
     Log::info() << "done with geometry" << std::endl;
 
     //  Setup times
@@ -426,14 +431,14 @@ template <typename MODEL, typename OBS> class LocalEnsembleDA : public Applicati
     std::unique_ptr<StateSet_> ens_SS;
     PostProcessor<State_> post;  // Create the post processor where StateSet will be stored
     StateSetSaver<MODEL> *saver_ =
-        new StateSetSaver<MODEL>(memberConf, FCgeometry, times, oops::mpi::myself(),
+        new StateSetSaver<MODEL>(memberConf, *FCgeometry, times, oops::mpi::myself(),
                     ens, patchMember);
     post.enrollProcessor(saver_);
   //  Each member uses a different configuration:
     for (int m = 1; m <=nmembers; m++) {
       if ( m == mymember ) {
          Log::info() << "running on mymember = " << mymember  << " " << mytask << std::endl;
-         executeForecast(FCgeometry, memberConf, post);
+         executeForecast(*FCgeometry, memberConf, post);
          Log::info() << "Done with ens execute\n";
        }
        if ( batchSize > 0 ) {  // don't divide by zero

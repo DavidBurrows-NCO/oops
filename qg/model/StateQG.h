@@ -81,6 +81,10 @@ class StateQG : public util::Printable,
      const int ensNum, const int transNum) {
      throw eckit::NotImplemented("StateQG::transpose not implemented", Here());
   }
+  void reverseTranspose(const StateQG & DAState, const eckit::mpi::Comm & global,
+     const int ensNum, const int transNum) {
+     throw eckit::NotImplemented("StateQG::reverseTranspose not implemented", Here());
+  }
 
 /// ATLAS FieldSet
   void toFieldSet(atlas::FieldSet &) const;
