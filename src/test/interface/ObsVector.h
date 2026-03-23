@@ -38,7 +38,7 @@ template <typename OBS> void testConstructor() {
   for (std::size_t jj = 0; jj < Test_::obspace().size(); ++jj) {
     std::unique_ptr<ObsVector_> ov(new ObsVector_(Test_::obspace()[jj]));
     EXPECT(ov.get());
-    oops::Log::test() << "Printing zero ObsVector: " << *ov << std::endl;
+    oops::Log::info() << "Printing zero ObsVector: " << *ov << std::endl;
     ov.reset();
     EXPECT(!ov.get());
   }
@@ -54,7 +54,7 @@ template <typename OBS> void testCopyConstructor() {
     std::unique_ptr<ObsVector_> ov(new ObsVector_(Test_::obspace()[jj]));
 
     ov->random();
-    oops::Log::test() << "Printing random ObsVector: " << *ov << std::endl;
+    oops::Log::info() << "Printing random ObsVector: " << *ov << std::endl;
 
     std::unique_ptr<ObsVector_> other(new ObsVector_(*ov));
     EXPECT(other.get());
@@ -82,7 +82,7 @@ template <typename OBS> void testWrappingConstructor() {
     ObsVector_ ov(Test_::obspace()[jj]);
 
     ov.random();
-    oops::Log::test() << "Printing random ObsVector: " << ov << std::endl;
+    oops::Log::info() << "Printing random ObsVector: " << ov << std::endl;
 
     ObsVector_ other(std::make_unique<typename OBS::ObsVector_>(ov->obsvector()),
                      Test_::obspace()[jj]);
@@ -186,8 +186,7 @@ template <typename OBS> void testReadWrite() {
   }
 }
 // -----------------------------------------------------------------------------
-/// \brief Tests ObsVector::mask, ObsVector::packEigen and
-///        ObsVector::packEigenSize methods.
+/// \brief Tests ObsVector::mask and ObsVector::maskAndSerialize methods
 /// \details Tests that:
 /// - mask of "nothing to mask" applied to ObsVector doesn't change its size
 ///   and content;
@@ -195,9 +194,6 @@ template <typename OBS> void testReadWrite() {
 ///   from the file applied to ObsVector changes its size.
 /// - linear algebra operations with ObsVector that were masked out produce
 ///   ObsVectors that have the same number of obs masked out.
-/// - size returned by packEigenSize is consistent with size of Eigen Vector
-///   returned by packEigen, and is the same as reference value for each MPI
-///   task.
 template <typename OBS> void testMask() {
   typedef ObsTestsFixture<OBS>           Test_;
   typedef oops::ObsDataVector<OBS, int>  ObsDataVectorInt_;
@@ -210,7 +206,7 @@ template <typename OBS> void testMask() {
 
     ObsVector_ reference(obspace);
     reference.random();
-    oops::Log::test() << "ObsVector before masking: " << reference << std::endl;
+    oops::Log::info() << "ObsVector before masking: " << reference << std::endl;
 
     const size_t nobs_all = Test_::config(jj).getInt("reference global nobs");
     EXPECT_EQUAL(reference.nobs(), nobs_all);
@@ -221,7 +217,7 @@ template <typename OBS> void testMask() {
     unsetmask.zero();
     ObsVector_ with_unsetmask(reference);
     with_unsetmask.mask(unsetmask);
-    oops::Log::test() << "ObsVector masked with all-zero-mask: " << with_unsetmask << std::endl;
+    oops::Log::info() << "ObsVector masked with all-zero-mask: " << with_unsetmask << std::endl;
     EXPECT_EQUAL(with_unsetmask.nobs(), nobs_all);
     with_unsetmask -= reference;
     EXPECT_EQUAL(with_unsetmask.rms(), 0.0);
@@ -260,7 +256,7 @@ template <typename OBS> void testMask() {
 
     ObsVector_ with_mask(reference);
     with_mask.mask(mask);
-    oops::Log::test() << "ObsVector masked with " << maskvarname << " mask: " <<
+    oops::Log::info() << "ObsVector masked with " << maskvarname << " mask: " <<
                          with_mask << std::endl;
     EXPECT_EQUAL(with_mask.nobs(), nobs_after_mask);
 
@@ -321,21 +317,20 @@ template <typename OBS> void testMask() {
     with_mask.axpy(2.0, test);
     EXPECT_EQUAL(with_mask.nobs(), nobs_after_mask);
 
-    /// test packEigen
+    /// test maskAndSerialize
     // create maskvec ObsVector - mask with missing values
     ObsVector_ maskvec = test;
     maskvec.ones();
     maskvec.mask(mask);
-    // randomize the vector, and call packEigen with maskvec
+    // randomize the vector, and call maskAndSerialize with maskvec
     test.random();
-    Eigen::VectorXd with_mask_vec = test.packEigen(maskvec);
-    // check that the size of returned Eigen Vector is consistent with size
-    // returned by packEigenSize()
-    EXPECT_EQUAL(with_mask_vec.size(), test.packEigenSize(maskvec));
-    oops::Log::debug() << "Local number of masked observations is: " <<
-                          with_mask_vec.size() << std::endl;
+    std::vector<double> with_mask_vec;
+    test.maskAndSerialize(maskvec, with_mask_vec);
+    oops::Log::info() << "Local number of masked observations is: " <<
+                         with_mask_vec.size() << std::endl;
     // check that the size is consistent with reference for this MPI task
-    EXPECT_EQUAL(with_mask_vec.size(), nobs_after_mask_local[Test_::comm().rank()]);
+    EXPECT_EQUAL(static_cast<size_t>(with_mask_vec.size()),
+                 nobs_after_mask_local[Test_::comm().rank()]);
   }
 }
 // -----------------------------------------------------------------------------
@@ -345,7 +340,7 @@ class ObsVector : public oops::Test {
   typedef ObsTestsFixture<OBS> Test_;
 
  public:
-  ObsVector() {}
+  using oops::Test::Test;
   virtual ~ObsVector() {}
 
  private:

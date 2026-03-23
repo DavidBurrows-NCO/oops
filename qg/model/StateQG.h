@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "oops/util/DateTime.h"
+#include "oops/util/Logger.h"
 #include "oops/util/ObjectCounter.h"
 #include "oops/util/Printable.h"
 
@@ -31,8 +32,6 @@ namespace oops {
 }
 
 namespace qg {
-  class GomQG;
-  class LocationsQG;
   class GeometryQG;
   class IncrementQG;
 
@@ -47,6 +46,7 @@ class StateQG : public util::Printable,
   StateQG(const GeometryQG &, const oops::Variables &, const util::DateTime &);  // Is it used?
   StateQG(const GeometryQG &, const eckit::Configuration &);
   StateQG(const GeometryQG &, const StateQG &);
+  StateQG(const oops::Variables &, const StateQG &);
   StateQG(const StateQG &);
   virtual ~StateQG();
   StateQG & operator=(const StateQG &);
@@ -77,6 +77,14 @@ class StateQG : public util::Printable,
   size_t serialSize() const;
   void serialize(std::vector<double> &) const;
   void deserialize(const std::vector<double> &, size_t &);
+  void transpose(const StateQG & FCState, const eckit::mpi::Comm & global,
+     const int ensNum, const int transNum) {
+     throw eckit::NotImplemented("StateQG::transpose not implemented", Here());
+  }
+  void reverseTranspose(const StateQG & DAState, const eckit::mpi::Comm & global,
+     const int ensNum, const int transNum) {
+     throw eckit::NotImplemented("StateQG::reverseTranspose not implemented", Here());
+  }
 
 /// ATLAS FieldSet
   void toFieldSet(atlas::FieldSet &) const;

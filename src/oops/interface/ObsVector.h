@@ -1,5 +1,6 @@
 /*
  * (C) Copyright 2009-2016 ECMWF.
+ * (C) Copyright 2025 UCAR.
  *
  * This software is licensed under the terms of the Apache Licence Version 2.0
  * which can be obtained at http://www.apache.org/licenses/LICENSE-2.0.
@@ -11,12 +12,13 @@
 #ifndef OOPS_INTERFACE_OBSVECTOR_H_
 #define OOPS_INTERFACE_OBSVECTOR_H_
 
-#include <Eigen/Dense>
 #include <math.h>
 #include <memory>
 #include <ostream>
+#include <sstream>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "oops/interface/ObsDataVector_head.h"
 #include "oops/interface/ObsSpace.h"
@@ -68,13 +70,16 @@ class ObsVector : public util::Printable,
   ObsVector & operator/= (const ObsVector &);
   /// Add \p zz * \p rhs to the ObsVector.
   void axpy(const double & zz, const ObsVector & rhs);
+  /// Serialize observations local to this MPI task into a \p values vector
+  void serialize(std::vector<double> & values) const;
+  /// Deserialize observations local to this MPI task into a \p values vector
+  void deserialize(const std::vector<double> & values, size_t & index);
 
-  /// Pack observations local to this MPI task into an Eigen vector
+  /// Serialize observations local to this MPI task into a \p values vector
   /// (excluding vector elements that are masked out: where \p mask is a missing value)
-  Eigen::VectorXd packEigen(const ObsVector & mask) const;
-  /// Number of non-masked out observations local to this MPI task
-  /// (size of an Eigen vector returned by `packEigen`)
-  size_t packEigenSize(const ObsVector & mask) const;
+  void maskAndSerialize(const ObsVector & mask, std::vector<double> & values) const;
+  /// Return serial indices of valid observations from maskAndSerialize
+  std::vector<size_t> maskAndSerialIndices(const ObsVector & mask) const;
 
   /// Zero out this ObsVector
   void zero();
@@ -91,6 +96,8 @@ class ObsVector : public util::Printable,
   double rms() const;
   /// Mask out elements of the vector where \p mask is a missing value
   void mask(const ObsVector & mask);
+  /// Mask out elements of the vector where \p mask is > 0 (e.g. for QC flags)
+  void mask(const ObsDataVector<OBS, int> & mask);
   /// Assignment operator from \p rhs ObsDataVector<OBS, float>
   ObsVector & operator =(const ObsDataVector<OBS, float> & rhs);
 
@@ -98,9 +105,16 @@ class ObsVector : public util::Printable,
   void save(const std::string &) const;
   /// Fill ObsVector with data with group \p name from the associated ObsSpace
   void read(const std::string &);
+  /// Append new data to with group \p name ObsVector from the associated ObsSpace
+  void readAppended(const std::string &);
 
   /// Number of non-masked out observations (across all MPI tasks)
   unsigned int nobs() const;
+  /// Serialization size (size of data on this MPI task)
+  size_t serialSize() const;
+
+  std::string info(const std::string &) const;
+  std::string info(const std::string &, const ObsDataVector<OBS, int> &) const;
 
  private:
   void print(std::ostream &) const;
@@ -279,6 +293,14 @@ void ObsVector<OBS>::mask(const ObsVector & mask) {
 }
 // -----------------------------------------------------------------------------
 template <typename OBS>
+void ObsVector<OBS>::mask(const ObsDataVector<OBS, int> & mask) {
+  Log::trace() << "ObsVector<OBS>::mask(ObsDataVector) starting" << std::endl;
+  util::Timer timer(classname(), "mask(ObsDataVector)");
+  data_->mask(mask.obsdatavector());
+  Log::trace() << "ObsVector<OBS>::mask(ObsDataVector) done" << std::endl;
+}
+// -----------------------------------------------------------------------------
+template <typename OBS>
 ObsVector<OBS> & ObsVector<OBS>::operator=(const ObsDataVector<OBS, float> & rhs) {
   Log::trace() << "ObsVector<OBS>::operator= starting" << std::endl;
   util::Timer timer(classname(), "operator=");
@@ -305,11 +327,47 @@ unsigned int ObsVector<OBS>::nobs() const {
 }
 // -----------------------------------------------------------------------------
 template <typename OBS>
+size_t ObsVector<OBS>::serialSize() const {
+  return data_->serialSize();
+}
+// -----------------------------------------------------------------------------
+template <typename OBS>
 void ObsVector<OBS>::print(std::ostream & os) const {
   Log::trace() << "ObsVector<OBS>::print starting" << std::endl;
   util::Timer timer(classname(), "print");
   os << *data_;
   Log::trace() << "ObsVector<OBS>::print done" << std::endl;
+}
+// -----------------------------------------------------------------------------
+template <typename OBS>
+std::string ObsVector<OBS>::info(const std::string & grep) const {
+  Log::trace() << "ObsVector<OBS>::info starting" << std::endl;
+  util::Timer timer(classname(), "info");
+  return data_->info(grep);
+}
+// -----------------------------------------------------------------------------
+template <typename OBS>
+std::string ObsVector<OBS>::info(const std::string & grep,
+                                 const ObsDataVector<OBS, int> & flags) const {
+  Log::trace() << "ObsVector<OBS>::info starting" << std::endl;
+  util::Timer timer(classname(), "info");
+  return data_->info(grep, flags.obsdatavector());
+}
+// -----------------------------------------------------------------------------
+template <typename OBS>
+void ObsVector<OBS>::serialize(std::vector<double> & values) const {
+  Log::trace() << "ObsVector<OBS>::serialize starting " << std::endl;
+  util::Timer timer(classname(), "serialize");
+  data_->serialize(values);
+  Log::trace() << "ObsVector<OBS>::serialize done" << std::endl;
+}
+// -----------------------------------------------------------------------------
+template <typename OBS>
+void ObsVector<OBS>::deserialize(const std::vector<double> & values, size_t & index) {
+  Log::trace() << "ObsVector<OBS>::deserialize starting " << std::endl;
+  util::Timer timer(classname(), "deserialize");
+  data_->deserialize(values, index);
+  Log::trace() << "ObsVector<OBS>::deserialize done" << std::endl;
 }
 // -----------------------------------------------------------------------------
 template <typename OBS>
@@ -323,25 +381,24 @@ void ObsVector<OBS>::save(const std::string & name) const {
 }
 // -----------------------------------------------------------------------------
 template <typename OBS>
-Eigen::VectorXd  ObsVector<OBS>::packEigen(const ObsVector & mask) const {
-  Log::trace() << "ObsVector<OBS>::packEigen starting " << std::endl;
-  util::Timer timer(classname(), "packEigen");
+void  ObsVector<OBS>::maskAndSerialize(const ObsVector & mask, std::vector<double> & values) const {
+  Log::trace() << "ObsVector<OBS>::maskAndSerialize starting " << std::endl;
+  util::Timer timer(classname(), "maskAndSerialize");
 
-  Eigen::VectorXd vec = data_->packEigen(mask.obsvector());
+  data_->maskAndSerialize(mask.obsvector(), values);
 
-  Log::trace() << "ObsVector<OBS>::packEigen done" << std::endl;
-  return vec;
+  Log::trace() << "ObsVector<OBS>::maskAndSerialize done" << std::endl;
 }
 // -----------------------------------------------------------------------------
 template <typename OBS>
-size_t ObsVector<OBS>::packEigenSize(const ObsVector & mask) const {
-  Log::trace() << "ObsVector<OBS>::packEigenSize starting " << std::endl;
-  util::Timer timer(classname(), "packEigenSize");
+std::vector<size_t>  ObsVector<OBS>::maskAndSerialIndices(const ObsVector & mask) const {
+  Log::trace() << "ObsVector<OBS>::maskAndSerialIndices starting " << std::endl;
+  util::Timer timer(classname(), "maskAndSerialIndices");
 
-  size_t len = data_->packEigenSize(mask.obsvector());
+  auto result = data_->maskAndSerialIndices(mask.obsvector());
 
-  Log::trace() << "ObsVector<OBS>::packEigen done" << std::endl;
-  return len;
+  Log::trace() << "ObsVector<OBS>::maskAndSerialIndices done" << std::endl;
+  return result;
 }
 // -----------------------------------------------------------------------------
 template <typename OBS>
@@ -352,6 +409,16 @@ void ObsVector<OBS>::read(const std::string & name) {
   data_->read(name);
 
   Log::trace() << "ObsVector<OBS>::read done" << std::endl;
+}
+// -----------------------------------------------------------------------------
+template <typename OBS>
+void ObsVector<OBS>::readAppended(const std::string & name) {
+  Log::trace() << "ObsVector<OBS>::readAppended starting " << name << std::endl;
+  util::Timer timer(classname(), "readAppended");
+
+  data_->readAppended(name);
+
+  Log::trace() << "ObsVector<OBS>::readAppended done" << std::endl;
 }
 // -----------------------------------------------------------------------------
 

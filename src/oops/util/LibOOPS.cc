@@ -15,8 +15,10 @@
 #include <algorithm>
 #include <iomanip>
 #include <limits>
+#include <set>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include "eckit/log/Log.h"
 #include "eckit/log/OStreamTarget.h"
@@ -24,8 +26,10 @@
 #include "eckit/utils/Translator.h"
 
 #include "oops/mpi/mpi.h"
+#include "oops/util/IntSetParser.h"
 #include "oops/util/LibOOPS.h"
 #include "oops/util/Logger.h"
+#include "oops/util/signal_trap.h"
 
 #ifdef ENABLE_GPTL
 #include <gptl.h>
@@ -33,8 +37,6 @@
 
 int do_profile = false;  // Flag says whether to enable profiling with GPTL (default false)
 #endif
-
-extern void trap_sigfpe(const int);
 
 namespace oops {
 
@@ -52,13 +54,28 @@ namespace oops {
     return default_value;
   }
 
+  std::vector<int> getEnvList(const std::string& env, std::vector<int> default_value) {
+    if (::getenv(env.c_str())) {
+      const std::string pelist(::getenv(env.c_str()));
+      const std::set<int> pes = parseIntSet(pelist);
+      std::vector<int> info_pes;
+      std::copy(pes.begin(), pes.end(), std::back_inserter(info_pes));
+      return info_pes;
+    }
+    return default_value;
+  }
+
 //------------------------------------------------------------------------------
 
 static LibOOPS liboops;
 
-LibOOPS::LibOOPS() : Library("oops"), rank_(0), test_(false),
+LibOOPS::LibOOPS() : Library("oops"),
+                     initialised_(false), rank_(0), test_(false),
+                     info_(false), preinfo_(""),
                      debug_(false), predebug_("OOPS_DEBUG"),
-                     trace_(false), pretrace_("OOPS_TRACE") {
+                     trace_(false), pretrace_("OOPS_TRACE"),
+                     prestat_("OOPS_STATS"),
+                     validate_parameters_(false) {
 }
 
 LibOOPS::~LibOOPS() {
@@ -77,34 +94,47 @@ void LibOOPS::initialise() {
   std::time_t now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
   char nowstr[100];
   std::strftime(nowstr, sizeof(nowstr), "%F %T (UTC%z)", std::localtime(&now));
-  Log::info() << "OOPS Starting " << nowstr << std::endl;
-
   rank_ = oops::mpi::world().rank();
+  if (rank_ == 0) Log::info() << "OOPS Starting " << nowstr << std::endl;
+
+  std::vector<int> iis(getEnvList("OOPS_INFO", std::vector<int>(1, 0)));
+  if (rank_ == 0) info_ = true;  // INFO is always logged for rank 0
+  for (size_t iter = 0; iter < iis.size(); iter++) {
+    if (iis[iter] < 0) info_ = true;
+    if (static_cast<int>(rank_) == iis[iter]) info_ = true;
+  }
+  if (info_ && rank_ > 0) {
+    preinfo_ += "[" + std::to_string(rank_) + "]";
+    prestat_ += "[" + std::to_string(rank_) + "]";
+  }
 
   const int it = getEnv("OOPS_TRACE", 0);
-  if (it > 0 && rank_ == 0) trace_ = true;
-  if (it < 0) {
-    trace_ = true;
-    pretrace_ += "[" + std::to_string(rank_) + "]";
-  }
+  if (it > 0) trace_ = info_;
+  if (it < 0) trace_ = true;
+  pretrace_ += "[" + std::to_string(rank_) + "]";
+
   const int id = getEnv("OOPS_DEBUG", 0);
-  if (id > 0 && rank_ == 0) debug_ = true;
-  if (id < 0) {
-    debug_ = true;
-    predebug_ += "[" + std::to_string(rank_) + "]";
-  }
+  if (id > 0) debug_ = info_;
+  if (id < 0) debug_ = true;
+  predebug_ += "[" + std::to_string(rank_) + "]";
+
+  const int vp = getEnv("VALIDATE_PARAMETERS", 0);
+  if (vp != 0) validate_parameters_ = true;
+
   const int do_trapfpe = getEnv("OOPS_TRAPFPE", 0);
   int do_abortfpe;
   if (do_trapfpe) {
     // If SIGFPE trapping is enabled, default is to abort. Use caution trapping but not aborting:
     // It can possibly result in gargantuan output to stderr
     do_abortfpe = getEnv("OOPS_ABORTFPE", 1);
-    trap_sigfpe(do_abortfpe);
+    util::trap_sigfpe(do_abortfpe);
   }
 
 #ifdef ENABLE_GPTL
   do_profile = getEnv("OOPS_PROFILE", 0);
 #endif
+
+  initialised_ = true;
 }
 
 /** Add a rank-dependent tee file
@@ -120,7 +150,7 @@ void LibOOPS::teeOutput(const std::string & fileprefix) {
   eckit::Log::addFile(teefile);
 }
 
-void LibOOPS::testReferenceInitialise(const eckit::LocalConfiguration &testConf) {
+void LibOOPS::testReferenceInitialise(const eckit::Configuration & testConf) {
   // testStream_ is used by TestReference for comparing test output
   // with a reference file
   if ( rank_ == 0 ) {
@@ -186,6 +216,8 @@ std::string LibOOPS::gitsha1(unsigned int count) const {
 }
 
 eckit::Channel& LibOOPS::traceChannel() const {
+  // use pre-main channel if library was not initialized
+  if (!initialised_) {return eckit::Log::info();}
   if (traceChannel_) {return *traceChannel_;}
   if (trace_) {
     traceChannel_.reset(new eckit::Channel(
@@ -198,9 +230,9 @@ eckit::Channel& LibOOPS::traceChannel() const {
 
 eckit::Channel& LibOOPS::statsChannel() const {
   if (statsChannel_) {return *statsChannel_;}
-  if (rank_ == 0) {
+  if (rank_ == 0 || info_) {
     statsChannel_.reset(new eckit::Channel(
-      new eckit::PrefixTarget("OOPS_STATS", new eckit::OStreamTarget(eckit::Log::info()))));
+      new eckit::PrefixTarget(prestat_, new eckit::OStreamTarget(eckit::Log::info()))));
   } else {
     statsChannel_.reset(new eckit::Channel());
   }
@@ -208,6 +240,8 @@ eckit::Channel& LibOOPS::statsChannel() const {
 }
 
 eckit::Channel& LibOOPS::testChannel() const {
+  // use pre-main channel if library was not initialized
+  if (!initialised_) {return eckit::Log::info();}
   if (testChannel_) {return *testChannel_;}
   if (test_) {
     testChannel_.reset(new eckit::Channel(
@@ -221,12 +255,24 @@ eckit::Channel& LibOOPS::testChannel() const {
 }
 
 eckit::Channel& LibOOPS::infoChannel() const {
-  if (rank_ == 0) {return eckit::Log::info();}
+  // use pre-main channel if library was not initialized
+  if (!initialised_) {return eckit::Log::info();}
+  if (infoChannel_) {return *infoChannel_;}
+  if (rank_ == 0) {
+    return eckit::Log::info();
+  } else if (info_ && rank_ > 0) {
+    infoChannel_.reset(new eckit::Channel(
+      new eckit::PrefixTarget(preinfo_, new eckit::OStreamTarget(eckit::Log::info()))));
+  } else {
+    infoChannel_.reset(new eckit::Channel());
+  }
   if (!infoChannel_) infoChannel_.reset(new eckit::Channel());
   return *infoChannel_;
 }
 
 eckit::Channel& LibOOPS::debugChannel() const {
+  // use pre-main channel if library was not initialized
+  if (!initialised_) {return eckit::Log::info();}
   if (debugChannel_) {return *debugChannel_;}
   if (debug_) {
     debugChannel_.reset(new eckit::Channel(new eckit::PrefixTarget(predebug_)));

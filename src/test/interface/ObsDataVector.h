@@ -16,8 +16,8 @@
 
 #include "eckit/config/LocalConfiguration.h"
 #include "eckit/testing/Test.h"
+#include "oops/base/ObsVariables.h"
 #include "oops/base/ObsVector.h"
-#include "oops/base/Variables.h"
 #include "oops/interface/ObsDataVector.h"
 #include "oops/runs/Test.h"
 #include "oops/util/dot_product.h"
@@ -33,12 +33,12 @@ template <typename OBS> void testConstructors() {
   typedef oops::ObsDataVector<OBS, float>  ObsDataVector_;
 
   for (std::size_t jj = 0; jj < Test_::obspace().size(); ++jj) {
-    oops::Variables vars(Test_::obspace()[jj].obsvariables());
+    oops::ObsVariables vars(Test_::obspace()[jj].obsvariables());
     std::unique_ptr<ObsDataVector_> odv1(new ObsDataVector_(Test_::obspace()[jj], vars));
     EXPECT(odv1.get());
 
     odv1->zero();
-    oops::Log::test() << "Printing zero ObsDataVector: " << *odv1 << std::endl;
+    oops::Log::info() << "Printing zero ObsDataVector: " << *odv1 << std::endl;
 
     std::unique_ptr<ObsDataVector_> odv2(new ObsDataVector_(*odv1));
     EXPECT(odv2.get());
@@ -63,15 +63,15 @@ template <typename OBS> void testObsVector() {
     ov1.random();
 
     ObsDataVector_ odv(ov1);
-    oops::Log::test() << "Printing random ObsDataVector: " << odv << std::endl;
+    oops::Log::info() << "Printing random ObsDataVector: " << odv << std::endl;
 
     oops::ObsVector<OBS> ov2(Test_::obspace()[jj]);
     ov2 = odv;
 
     ov1 -= ov2;
-    oops::Log::test() << "ObsVector - ObsDataVector = " << ov1 << std::endl;
+    oops::Log::info() << "ObsVector - ObsDataVector = " << ov1 << std::endl;
     const double diff = dot_product(ov1, ov1);
-    oops::Log::test() << "ObsVector, ObsDataVector diff = " << diff << std::endl;
+    oops::Log::info() << "ObsVector, ObsDataVector diff = " << diff << std::endl;
     EXPECT(diff < tolerance);
   }
 }
@@ -82,7 +82,7 @@ class ObsDataVector : public oops::Test {
   typedef ObsTestsFixture<OBS> Test_;
 
  public:
-  ObsDataVector() {}
+  using oops::Test::Test;
   virtual ~ObsDataVector() {}
 
  private:

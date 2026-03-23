@@ -1,5 +1,6 @@
 /*
  * (C) Copyright 2009-2016 ECMWF.
+ * (C) Crown Copyright 2023, the Met Office.
  *
  * This software is licensed under the terms of the Apache Licence Version 2.0
  * which can be obtained at http://www.apache.org/licenses/LICENSE-2.0.
@@ -59,7 +60,7 @@ template<typename MODEL, typename OBS> class DRMinimizer : public Minimizer<MODE
  private:
   CtrlInc_ * doMinimize(const eckit::Configuration &) override;
   virtual double solve(CtrlInc_ &, CtrlInc_ &, CtrlInc_ &,
-                       const Bmat_ &, const HtRinvH_ &,
+                       const Bmat_ &, const HtRinvH_ &, const CtrlInc_ &,
                        const double, const double,
                        const int, const double) = 0;
 
@@ -128,9 +129,11 @@ DRMinimizer<MODEL, OBS>::doMinimize(const eckit::Configuration & config) {
 // Set J[0] = 0.5 (x_i - x_b)^T B^{-1} (x_i - x_b) + 0.5 d^T R^{-1} d
   const double costJ0Jb = costJ0Jb_;
   const double costJ0JoJc = J_.getCostJoJc();
+  checkQuadraticCostFunction(costJ0Jb, costJ0JoJc);
 
 // Solve the linear system
-  double reduc = this->solve(*dx, dxh, rhs, B, HtRinvH, costJ0Jb, costJ0JoJc, ninner, gnreduc);
+  double reduc = this->solve(*dx, dxh, rhs, B, HtRinvH, *gradJb_,
+                             costJ0Jb, costJ0JoJc, ninner, gnreduc);
 
   Log::test() << classname() << ": reduction in residual norm = " << reduc << std::endl;
   Log::info() << classname() << ": reduction in residual norm = " << reduc << std::endl;
@@ -146,6 +149,7 @@ DRMinimizer<MODEL, OBS>::doMinimize(const eckit::Configuration & config) {
     CtrlInc_ dxhtmp(dx->geometry(), dxh_[jouter-1]);
     costJ0Jb_ += dot_product(*dx, dxhtmp);
   }
+  checkQuadraticCostFunction(costJ0Jb_, costJ0JoJc);
 
   if (config.has("fsoi")) {
     Log::info() << classname() << " Entering Observation Sensitivity Calculation" << std::endl;

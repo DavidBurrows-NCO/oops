@@ -1,9 +1,9 @@
 /*
  * (C) Copyright 2009-2016 ECMWF.
- * (C) Copyright 2017-2019 UCAR.
+ * (C) Copyright 2017-2025 UCAR.
  *
  * This software is licensed under the terms of the Apache Licence Version 2.0
- * which can be obtained at http://www.apache.org/licenses/LICENSE-2.0. 
+ * which can be obtained at http://www.apache.org/licenses/LICENSE-2.0.
  * In applying this licence, ECMWF does not waive the privileges and immunities
  * granted to it by virtue of its status as an intergovernmental organisation nor
  * does it submit to any jurisdiction.
@@ -12,9 +12,9 @@
 #ifndef QG_MODEL_OBSVECQG_H_
 #define QG_MODEL_OBSVECQG_H_
 
-#include <Eigen/Dense>
 #include <ostream>
 #include <string>
+#include <vector>
 
 #include "oops/util/ObjectCounter.h"
 #include "oops/util/Printable.h"
@@ -33,8 +33,8 @@ class ObsVecQG : public util::Printable,
  public:
   static const std::string classname() {return "qg::ObsVecQG";}
 
-  ObsVecQG(const ObsSpaceQG &,
-           const std::string & name = "");
+  explicit ObsVecQG(const ObsSpaceQG &,
+           const std::string & name = std::string());
   ObsVecQG(const ObsVecQG &);
   ~ObsVecQG();
 
@@ -45,12 +45,17 @@ class ObsVecQG : public util::Printable,
   ObsVecQG & operator*= (const ObsVecQG &);
   ObsVecQG & operator/= (const ObsVecQG &);
 
-  Eigen::VectorXd packEigen(const ObsVecQG &) const;
-  size_t packEigenSize(const ObsVecQG &) const;
+  void serialize(std::vector<double> &) const;
+  void deserialize(const std::vector<double> &, size_t &);
+  void maskAndSerialize(const ObsVecQG &, std::vector<double> &) const;
+  std::vector<size_t> maskAndSerialIndices(const ObsVecQG &) const;
   size_t size() const;
+  size_t serialSize() const;
 
   /// set all values to zero
   void zero();
+  /// Zero values appended from ObsSpace
+  void zeroAppended();
   /// set \p i-th value to missing value
   void setToMissing(int i);
   /// set all values to one
@@ -61,6 +66,8 @@ class ObsVecQG : public util::Printable,
   double dot_product_with(const ObsVecQG &) const;
   double rms() const;
   void mask(const ObsVecQG &);
+  void mask(const ObsDataQG<int> &);
+  void readAppended(const std::string &);
   ObsVecQG & operator=(const ObsDataQG<float> &);
 
   unsigned int nobs() const;
@@ -70,6 +77,9 @@ class ObsVecQG : public util::Printable,
 // I/O
   void save(const std::string &) const;
   void read(const std::string &);
+
+  std::string info(const std::string &) const;
+  std::string info(const std::string &, const ObsDataQG<int> &) const;
 
  private:
   void print(std::ostream &) const;

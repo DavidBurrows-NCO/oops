@@ -1,8 +1,8 @@
 /*
  * (C) Copyright 2019  UCAR
- * 
+ *
  * This software is licensed under the terms of the Apache Licence Version 2.0
- * which can be obtained at http://www.apache.org/licenses/LICENSE-2.0. 
+ * which can be obtained at http://www.apache.org/licenses/LICENSE-2.0.
  */
 
 #ifndef LORENZ95_OBSDATA1D_H_
@@ -16,7 +16,7 @@
 
 #include "eckit/exception/Exceptions.h"
 
-#include "oops/base/Variables.h"
+#include "oops/base/ObsVariables.h"
 #include "oops/util/Logger.h"
 #include "oops/util/missingValues.h"
 #include "oops/util/ObjectCounter.h"
@@ -36,7 +36,7 @@ class ObsData1D : public util::Printable,
  public:
   static const std::string classname() {return "lorenz95::ObsData1D";}
 
-  ObsData1D(const ObsTable &, const oops::Variables &, const std::string &);
+  ObsData1D(const ObsTable &, const oops::ObsVariables &, const std::string &);
   ObsData1D(const ObsData1D &);
   explicit ObsData1D(const ObsVec1D &);
   ~ObsData1D() {}
@@ -44,6 +44,8 @@ class ObsData1D : public util::Printable,
   ObsData1D & operator= (const ObsData1D &);
 
   void zero();
+  /// Zero values appended from ObsSpace
+  void zeroAppended();
   void mask(const ObsData1D<int> &);
 
   size_t nobs() const {return data_.size();}
@@ -53,6 +55,7 @@ class ObsData1D : public util::Printable,
 // I/O
   void read(const std::string &);
   void save(const std::string &) const;
+  void readAppended(const std::string &);
 
  private:
   void print(std::ostream &) const;
@@ -64,7 +67,7 @@ class ObsData1D : public util::Printable,
 //-----------------------------------------------------------------------------
 
 template<typename DATATYPE>
-ObsData1D<DATATYPE>::ObsData1D(const ObsTable & ot, const oops::Variables &,
+ObsData1D<DATATYPE>::ObsData1D(const ObsTable & ot, const oops::ObsVariables &,
                                const std::string & name)
   : obsdb_(ot), data_(ot.nobs())
 {
@@ -80,8 +83,8 @@ ObsData1D<DATATYPE>::ObsData1D(const ObsData1D & other)
 template<typename DATATYPE>
 ObsData1D<DATATYPE>::ObsData1D(const ObsVec1D & other)
   : obsdb_(other.obsdb()), data_(other.size()) {
-  const DATATYPE missing = util::missingValue(DATATYPE());
-  const double dmiss = util::missingValue(double());
+  const DATATYPE missing = util::missingValue<DATATYPE>();
+  const double dmiss = util::missingValue<double>();
   for (size_t jj = 0; jj < data_.size(); ++jj) {
     if (other[jj] == dmiss) {
       data_.at(jj) = missing;
@@ -107,7 +110,7 @@ void ObsData1D<DATATYPE>::zero() {
 // -----------------------------------------------------------------------------
 template<typename DATATYPE>
 void ObsData1D<DATATYPE>::mask(const ObsData1D<int> & mask) {
-  DATATYPE missing = util::missingValue(DATATYPE());
+  const DATATYPE missing = util::missingValue<DATATYPE>();
   for (size_t jj = 0; jj < data_.size(); ++jj) {
     if (mask[jj]) data_.at(jj) = missing;
   }
@@ -125,7 +128,7 @@ void ObsData1D<DATATYPE>::save(const std::string & name) const {
 // -----------------------------------------------------------------------------
 template<typename DATATYPE>
 void ObsData1D<DATATYPE>::print(std::ostream & os) const {
-  DATATYPE missing = util::missingValue(DATATYPE());
+  const DATATYPE missing = util::missingValue<DATATYPE>();
   DATATYPE zmin = std::numeric_limits<DATATYPE>::max();
   DATATYPE zmax = std::numeric_limits<DATATYPE>::lowest();
   DATATYPE zavg = 0.0;
@@ -145,6 +148,16 @@ void ObsData1D<DATATYPE>::print(std::ostream & os) const {
   } else {
     os << "Lorenz 95 : No observations";
   }
+}
+// -----------------------------------------------------------------------------
+template<typename DATATYPE>
+void ObsData1D<DATATYPE>::readAppended(const std::string & name) {
+  throw eckit::NotImplemented("ObsData1D::readAppended() is not implemented.", Here());
+}
+// -----------------------------------------------------------------------------
+template<typename DATATYPE>
+void ObsData1D<DATATYPE>::zeroAppended() {
+  throw eckit::NotImplemented("ObsData1D::zeroAppended() is not implemented.", Here());
 }
 // -----------------------------------------------------------------------------
 }  // namespace lorenz95

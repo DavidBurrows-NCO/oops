@@ -1,5 +1,6 @@
 /*
  * (C) Copyright 2009-2016 ECMWF.
+ * (C) Copyright 2025 UCAR.
  *
  * This software is licensed under the terms of the Apache Licence Version 2.0
  * which can be obtained at http://www.apache.org/licenses/LICENSE-2.0.
@@ -16,6 +17,7 @@
 #include <iostream>
 #include <memory>
 #include <numeric>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -42,8 +44,7 @@ template <typename OBS>
 class Departures : public GeneralizedDepartures {
   typedef ObsSpaces<OBS>           ObsSpaces_;
   typedef ObsVector<OBS>           ObsVector_;
-  template <typename DATA> using ObsData_ = ObsDataVector<OBS, DATA>;
-  template <typename DATA> using ObsDataVec_ = std::vector<std::shared_ptr<ObsData_<DATA>>>;
+  template <typename DATA> using ObsDataVec_ = std::vector<ObsDataVector<OBS, DATA>>;
 
  public:
 /// \brief create Departures for all obs (read from ObsSpace if \p name is specified)
@@ -69,6 +70,11 @@ class Departures : public GeneralizedDepartures {
   double rms() const;
 /// Return number of departures (excluding departures that are masked out)
   size_t nobs() const;
+  size_t serialSize() const;
+/// Return a vector of serial size at each obsspace
+  std::vector<size_t> serialSizes() const;
+/// Return the indices of non-masked out elements in ObsVector at each ObsSpace
+  std::vector<std::vector<size_t>> maskAndSerialIndices(const Departures &) const;
 
 /// Mask out departures where the passed in qc flags are > 0
   void mask(ObsDataVec_<int>);
@@ -77,11 +83,12 @@ class Departures : public GeneralizedDepartures {
 
 /// Pack departures in an Eigen vector (excluding departures that are masked out)
   Eigen::VectorXd packEigen(const Departures &) const;
-/// Size of departures packed into an Eigen vector
-  size_t packEigenSize(const Departures &) const;
 
 /// Save departures values
   void save(const std::string &) const;
+
+  std::string info(const std::string & grep = "") const;
+  std::string info(const ObsDataVec_<int> &, const std::string & grep = "") const;
 
  private:
   void print(std::ostream &) const;
@@ -204,9 +211,39 @@ size_t Departures<OBS>::nobs() const {
 }
 // -----------------------------------------------------------------------------
 template<typename OBS>
+size_t Departures<OBS>::serialSize() const {
+  size_t serialSize = 0;
+  for (size_t jj = 0; jj < dep_.size(); ++jj) {
+    serialSize += dep_[jj].serialSize();
+  }
+  return serialSize;
+}
+// -----------------------------------------------------------------------------
+template<typename OBS>
+std::vector<size_t> Departures<OBS>::serialSizes() const {
+  std::vector<size_t> sizevec(dep_.size());
+  for (size_t jj = 0; jj < dep_.size(); ++jj) {
+    sizevec[jj] = dep_[jj].serialSize();
+  }
+  return sizevec;
+}
+// -----------------------------------------------------------------------------
+template<typename OBS>
+std::vector<std::vector<size_t>> Departures<OBS>::maskAndSerialIndices(const Departures & mask)
+const {
+  std::vector<std::vector<size_t>> indices;
+  indices.reserve(dep_.size());
+  for (size_t jj = 0; jj < dep_.size(); ++jj) {
+    std::vector<size_t> indtmp = dep_[jj].maskAndSerialIndices(mask[jj]);
+    indices.emplace_back(indtmp);
+  }
+  return indices;
+}
+// -----------------------------------------------------------------------------
+template<typename OBS>
 void Departures<OBS>::mask(ObsDataVec_<int> qcflags) {
   for (size_t ii = 0; ii < dep_.size(); ++ii) {
-    dep_[ii].mask(*qcflags[ii]);
+    dep_[ii].mask(qcflags[ii]);
   }
 }
 // -----------------------------------------------------------------------------
@@ -219,28 +256,14 @@ void Departures<OBS>::mask(const Departures & mask) {
 // -----------------------------------------------------------------------------
 template <typename OBS>
 Eigen::VectorXd Departures<OBS>::packEigen(const Departures & mask) const {
-  std::vector<size_t> len(dep_.size());
+  std::vector<double> valid_values;
+  valid_values.reserve(this->serialSize());
   for (size_t idep = 0; idep < dep_.size(); ++idep) {
-    len[idep] = dep_[idep].packEigenSize(mask[idep]);
+    dep_[idep].maskAndSerialize(mask[idep], valid_values);
   }
-  size_t all_len = std::accumulate(len.begin(), len.end(), 0);
-
-  Eigen::VectorXd vec(all_len);
-  size_t ii = 0;
-  for (size_t idep = 0; idep < dep_.size(); ++idep) {
-    vec.segment(ii, len[idep]) = dep_[idep].packEigen(mask[idep]);
-    ii += len[idep];
-  }
+  const Eigen::VectorXd vec = Eigen::Map<Eigen::VectorXd>(valid_values.data(),
+                                                          valid_values.size());
   return vec;
-}
-// -----------------------------------------------------------------------------
-template <typename OBS>
-size_t Departures<OBS>::packEigenSize(const Departures & mask) const {
-  size_t len = 0;
-  for (size_t idep = 0; idep < dep_.size(); ++idep) {
-    len += dep_[idep].packEigenSize(mask[idep]);
-  }
-  return len;
 }
 // -----------------------------------------------------------------------------
 template <typename OBS>
@@ -253,8 +276,27 @@ void Departures<OBS>::save(const std::string & name) const {
 template <typename OBS>
 void Departures<OBS>::print(std::ostream & os) const {
   for (size_t jj = 0; jj < dep_.size(); ++jj) {
-    os << dep_[jj] << std::endl;
+    os << std::endl << dep_[jj];
   }
+}
+// -----------------------------------------------------------------------------
+template <typename OBS>
+std::string Departures<OBS>::info(const std::string & grep) const {
+  std::stringstream ss;
+  for (size_t jj = 0; jj < dep_.size(); ++jj) {
+    ss << dep_[jj].info(grep);
+  }
+  return ss.str();
+}
+// -----------------------------------------------------------------------------
+template <typename OBS>
+std::string Departures<OBS>::info(const ObsDataVec_<int> & qcflags,
+                                  const std::string & grep) const {
+  std::stringstream ss;
+  for (size_t jj = 0; jj < dep_.size(); ++jj) {
+    ss << dep_[jj].info(grep, qcflags[jj]);
+  }
+  return ss.str();
 }
 // -----------------------------------------------------------------------------
 }  // namespace oops

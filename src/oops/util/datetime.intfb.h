@@ -37,6 +37,13 @@ subroutine c_datetime_string(ptr, c_string) bind(C,name='datetime_string_f')
   character(kind=c_char,len=1), intent(inout) :: c_string(21)
 end subroutine c_datetime_string
 !-------------------------------------------------------------------------------
+subroutine c_datetime_string_io(ptr, c_string) bind(C,name='datetime_string_io_f')
+  use, intrinsic :: iso_c_binding
+  implicit none
+  type(c_ptr), value :: ptr
+  character(kind=c_char,len=1), intent(inout) :: c_string(17)
+end subroutine c_datetime_string_io
+!-------------------------------------------------------------------------------
 subroutine c_datetime_to_yyyymmddhhmmss(ptr, year, month, day, hour, minute, second) &
     bind(C,name='datetime_to_yyyymmddhhmmss_f')
   use, intrinsic :: iso_c_binding
@@ -86,6 +93,15 @@ subroutine c_push_to_datetime_vector(c_times, c_dt) bind(C,name='push_to_datetim
   implicit none
   type(c_ptr), value :: c_times, c_dt
 end subroutine c_push_to_datetime_vector
+!-------------------------------------------------------------------------------
+subroutine c_datetime_format_string(str, ptr, newstr, size_buf) bind(C,name='datetime_format_string_f')
+  use, intrinsic :: iso_c_binding
+  implicit none
+  character(kind=c_char, len=1), intent(in) :: str(2048)
+  character(kind=c_char, len=1), intent(in) :: newstr(2048)
+  integer(c_int), intent(in) :: size_buf
+  type(c_ptr), value :: ptr
+end subroutine c_datetime_format_string
 !-------------------------------------------------------------------------------
 end interface
 !-------------------------------------------------------------------------------

@@ -1,5 +1,5 @@
 /*
- * (C) Copyright 2017-2018 UCAR
+ * (C) Copyright 2017-2024 UCAR
  *
  * This software is licensed under the terms of the Apache Licence Version 2.0
  * which can be obtained at http://www.apache.org/licenses/LICENSE-2.0.
@@ -8,113 +8,163 @@
 #include "oops/base/Variables.h"
 
 #include <algorithm>
-#include <iostream>
-#include <set>
+#include <memory>
 #include <string>
 #include <unordered_set>
 #include <vector>
 
 #include "eckit/config/Configuration.h"
 #include "eckit/exception/Exceptions.h"
-#include "eckit/types/Types.h"
 
-#include "oops/util/IntSetParser.h"
+#include "oops/util/abor1_cpp.h"
 #include "oops/util/Logger.h"
 
 // -----------------------------------------------------------------------------
 namespace oops {
-// -----------------------------------------------------------------------------
-
-Variables::Variables()
-  : convention_(""), vars_(0) {
-  Log::trace() << "Variables::Variables" << std::endl;
-}
 
 // -----------------------------------------------------------------------------
 
-Variables::Variables(const eckit::Configuration & conf, const std::string & name)
-  : convention_(""), vars_(0), channels_(0) {
-  Log::trace() << "Variables::Variables start " << conf << std::endl;
+Variables::Variables(const eckit::Configuration & conf, const std::string & name) {
   std::vector<std::string> vars;
   if (!conf.get(name, vars)) {
     Log::error() << name << " not found in " << conf << std::endl;
-    throw eckit::BadParameter("Undefined variable: '" + name + "'");
+    ABORT("Undefined variable: '" + name + "'");
   }
-  // hack to read channels
-  if (conf.has("channels")) {
-    std::string chlist = conf.getString("channels");
-    std::set<int> channels = parseIntSet(chlist);
-    std::copy(channels.begin(), channels.end(), std::back_inserter(channels_));
-    // assuming the same channel subsetting applies to all variables
-    for (size_t jvar = 0; jvar < vars.size(); ++jvar) {
-      for (size_t jch = 0; jch < channels_.size(); ++jch) {
-        vars_.push_back(vars[jvar]+"_"+std::to_string(channels_[jch]));
-      }
-    }
-  } else {
-    vars_ = vars;
+  vars_.reserve(vars.size());
+  for (const auto & var : vars) {
+    vars_.push_back(Variable(var));
   }
-  Log::trace() << "Variables::Variables done" << std::endl;
 }
 
 // -----------------------------------------------------------------------------
 
-Variables::Variables(const std::vector<std::string> & vars, const std::string & conv)
-  : convention_(conv), vars_(vars) {
-  Log::trace() << "Variables::Variables start " << vars << std::endl;
-  Log::trace() << "Variables::Variables done" << std::endl;
+Variables::Variables(const std::vector<std::string> & vars) {
+  vars_.reserve(vars.size());
+  for (const auto & var : vars) {
+    vars_.push_back(Variable(var));
+  }
 }
 
 // -----------------------------------------------------------------------------
 
-Variables::Variables(const std::vector<std::string> & vars, const std::vector<int> & channels)
-  : convention_(""), vars_(0), channels_(channels) {
-  Log::trace() << "Variables::Variables start " << vars << " @ " << channels << std::endl;
-  if (channels.empty()) {
-    vars_ = vars;
-  } else {
-    for (size_t jvar = 0; jvar < vars.size(); ++jvar) {
-      for (size_t jch = 0; jch < channels_.size(); ++jch) {
-        vars_.push_back(vars[jvar]+"_"+std::to_string(channels_[jch]));
-      }
+Variables::Variables(const std::vector<Variable> & vars) : vars_(vars) {
+}
+
+// -----------------------------------------------------------------------------
+
+Variables::Variables(const eckit::Configuration & conf, const std::vector<std::string> & vars) {
+  vars_.reserve(vars.size());
+  for (const auto & var : vars) {
+    if (conf.has(var)) {
+      vars_.push_back(Variable(var, conf.getSubConfiguration(var)));
+    } else {
+      vars_.push_back(Variable(var));
     }
   }
-  Log::trace() << "Variables::Variables done" << std::endl;
 }
 
 // -----------------------------------------------------------------------------
 
-Variables::Variables(const Variables & other)
-  : convention_(other.convention_), vars_(other.vars_), channels_(other.channels_)
-{}
+const oops::Variable & Variables::operator[](const std::string & varname) const {
+  const auto & it = std::find(vars_.begin(), vars_.end(), Variable(varname));
+  if (it == vars_.end()) {
+    Log::error() << "Could not find " << varname << " in variables list: " << *this << std::endl;
+    ABORT("Error accessing a non-existent variable");
+  }
+  return *it;
+}
+
+// -----------------------------------------------------------------------------
+
+oops::Variable & Variables::operator[](const std::string & varname) {
+  const auto & it = std::find(vars_.begin(), vars_.end(), Variable(varname));
+  if (it == vars_.end()) {
+    Log::error() << "Could not find " << varname << " in variables list: " << *this << std::endl;
+    ABORT("Error accessing a non-existent variable");
+  }
+  return *it;
+}
+
+// -----------------------------------------------------------------------------
+
+const std::vector<std::string> Variables::variables() const {
+  std::vector<std::string> vars;
+  vars.reserve(vars_.size());
+  for (const auto & var : vars_) {
+    vars.push_back(var.name());
+  }
+  return vars;
+}
+
+// -----------------------------------------------------------------------------
+
+bool Variables::has(const oops::Variable & var) const {
+  return (std::find(vars_.begin(), vars_.end(), var) != vars_.end());
+}
+
+// -----------------------------------------------------------------------------
+
+bool Variables::has(const std::string & varname) const {
+  Variable var(varname);
+  return this->has(var);
+}
+
+// -----------------------------------------------------------------------------
+
+size_t Variables::find(const oops::Variable & var) const {
+  const auto & it = std::find(vars_.begin(), vars_.end(), var);
+  if (it == vars_.end()) {
+    Log::error() << "Could not find " << var << " in variables list: " << *this << std::endl;
+  }
+  return (it - vars_.begin());
+}
+
+// -----------------------------------------------------------------------------
+
+size_t Variables::find(const std::string & varname) const {
+  Variable var(varname);
+  return this->find(var);
+}
+
+// -----------------------------------------------------------------------------
+
+void Variables::push_back(const Variable & var) {
+  // Prevent adding the same variable twice
+  if (auto it = std::find(vars_.begin(), vars_.end(), var); it == vars_.end()) {
+    vars_.push_back(var);
+  } else if ((it->getLevels() < 0) && (var.getLevels() >= 0)) {
+    // This is required since negative levels are ignored in the '==' Variable comparison,
+    // so we want to preserve the levels if they are set in the new variable.
+    it->setLevels(var.getLevels());
+  }
+}
+
+// -----------------------------------------------------------------------------
+
+void Variables::push_back(const std::string & var) {
+  push_back(Variable(var));
+}
+
+// -----------------------------------------------------------------------------
+
+std::vector<Variable> Variables::asCanonical() const {
+  std::vector<Variable> vars(vars_);
+  std::sort(vars.begin(), vars.end());
+  return vars;
+}
 
 // -----------------------------------------------------------------------------
 
 Variables & Variables::operator+=(const Variables & rhs) {
-  ASSERT(convention_ == rhs.convention_);
-  vars_.insert(vars_.end(), rhs.vars_.begin(), rhs.vars_.end());
-  // revisit late, should we add channels this way ?
-  channels_.insert(channels_.end(), rhs.channels_.begin(), rhs.channels_.end());
-  // remove duplicated variables and channels
-  std::unordered_set<std::string> svars;
-  auto mvar = std::stable_partition(vars_.begin(), vars_.end(),
-        [&svars](std::string const &var) {return svars.insert(var).second;});
-  vars_.erase(mvar, vars_.end());
-  std::unordered_set<int> schannels;
-  auto mchannel = std::stable_partition(channels_.begin(), channels_.end(),
-        [&schannels](int const &channel) {return schannels.insert(channel).second;});
-  channels_.erase(mchannel, channels_.end());
+  for (auto & var : rhs) {
+    this->push_back(var);
+  }
   return *this;
 }
 
 // -----------------------------------------------------------------------------
 
 Variables & Variables::operator-=(const Variables & rhs) {
-  ASSERT(convention_ == rhs.convention_);
-  if (!rhs.channels().empty()) {
-    throw eckit::NotImplemented(
-        "Variables::operator-= not implemented for rhs objects with channels", Here());
-  }
   for (auto & var : rhs.vars_) {
     vars_.erase(std::remove(vars_.begin(), vars_.end(), var), vars_.end());
   }
@@ -123,23 +173,25 @@ Variables & Variables::operator-=(const Variables & rhs) {
 
 // -----------------------------------------------------------------------------
 
-Variables & Variables::operator-=(const std::string & var) {
-  vars_.erase(std::remove(vars_.begin(), vars_.end(), var), vars_.end());
+Variables & Variables::operator-=(const Variable & rhs) {
+  vars_.erase(std::remove(vars_.begin(), vars_.end(), rhs), vars_.end());
   return *this;
 }
 
 // -----------------------------------------------------------------------------
 
 bool Variables::operator==(const Variables & rhs) const {
-  if ((convention_  != rhs.convention_) ||
-      (channels_    != rhs.channels_)   ||
-      (vars_.size() != rhs.vars_.size())) {
+  if (vars_.size() != rhs.vars_.size()) {
     return false;
-  } else {
-    std::vector<std::string> myvars = this->asCanonical();
-    std::vector<std::string> othervars = rhs.asCanonical();
-    return myvars == othervars;
   }
+  std::vector<Variable> myvars = this->asCanonical();
+  std::vector<Variable> othervars = rhs.asCanonical();
+  for (size_t jvar = 0; jvar < myvars.size(); ++jvar) {
+    if (myvars[jvar] != othervars[jvar]) {
+      return false;
+    }
+  }
+  return true;
 }
 
 // -----------------------------------------------------------------------------
@@ -151,8 +203,6 @@ bool Variables::operator!=(const Variables & rhs) const {
 // -----------------------------------------------------------------------------
 
 bool Variables::operator<=(const Variables & rhs) const {
-  ASSERT(convention_ == rhs.convention_);
-  ASSERT(channels_.empty());
   bool is_in_rhs = true;
   for (size_t jj = 0; jj < vars_.size(); ++jj) {
     is_in_rhs = is_in_rhs && rhs.has(vars_[jj]);
@@ -163,60 +213,18 @@ bool Variables::operator<=(const Variables & rhs) const {
 // -----------------------------------------------------------------------------
 
 void Variables::intersection(const Variables & rhs) {
-  ASSERT(convention_ == rhs.convention_);
-  ASSERT(channels_ == rhs.channels_);
-  std::vector<std::string> myvars = this->asCanonical();
-  std::vector<std::string> othervars = rhs.asCanonical();
-
-  std::vector<std::string> commonvars;
-  std::set_intersection(myvars.begin(), myvars.end(),
-                        othervars.begin(), othervars.end(), std::back_inserter(commonvars));
+  std::vector<Variable> myvars = this->asCanonical();
+  std::vector<Variable> othervars = rhs.asCanonical();
+  std::vector<Variable> commonvars;
+  std::set_intersection(myvars.cbegin(), myvars.cend(),
+                        othervars.cbegin(), othervars.cend(), std::back_inserter(commonvars));
   vars_ = commonvars;
-}
-
-// -----------------------------------------------------------------------------
-
-bool Variables::has(const std::string & var) const {
-  bool found = false;
-  for (size_t jj = 0; jj < vars_.size(); ++jj) {
-    found = found || vars_[jj] == var;
-  }
-  return found;
-}
-
-// -----------------------------------------------------------------------------
-
-size_t Variables::find(const std::string & var) const {
-  size_t ii = vars_.size();
-  for (size_t jj = 0; jj < vars_.size(); ++jj) {
-    if (vars_[jj] == var) ii = jj;
-  }
-  if (ii >= vars_.size()) {
-    Log::error() << "Could not find " << var << " in variables list: " << vars_ << std::endl;
-  }
-  ASSERT(ii < vars_.size());
-  return ii;
-}
-
-// -----------------------------------------------------------------------------
-
-void Variables::push_back(const std::string & vname) {
-  vars_.push_back(vname);
 }
 
 // -----------------------------------------------------------------------------
 
 void Variables::sort() {
   std::sort(vars_.begin(), vars_.end());
-  std::sort(channels_.begin(), channels_.end());
-}
-
-// -----------------------------------------------------------------------------
-
-std::vector<std::string> Variables::asCanonical() const {
-  std::vector<std::string> vars(vars_);
-  std::sort(vars.begin(), vars.end());
-  return vars;
 }
 
 // -----------------------------------------------------------------------------
@@ -227,9 +235,6 @@ void Variables::print(std::ostream & os) const {
     if (jj > 0) os << ", ";
     os << vars_[jj];
   }
-  if (!convention_.empty()) os << " (" << convention_ << ")";
 }
-
-// -----------------------------------------------------------------------------
 
 }  // namespace oops

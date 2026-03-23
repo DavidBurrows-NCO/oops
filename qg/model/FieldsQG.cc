@@ -24,13 +24,13 @@
 #include "eckit/config/LocalConfiguration.h"
 
 #include "model/GeometryQG.h"
-#include "model/GomQG.h"
-#include "model/LocationsQG.h"
 #include "model/QgFortran.h"
 
 #include "oops/base/Variables.h"
 #include "oops/util/DateTime.h"
 #include "oops/util/Logger.h"
+
+#include "oops/util/FieldSetOperations.h"
 
 // -----------------------------------------------------------------------------
 namespace qg {
@@ -58,11 +58,15 @@ FieldsQG::FieldsQG(const FieldsQG & other)
   qg_fields_copy_f90(keyFlds_, other.keyFlds_);
 }
 // -----------------------------------------------------------------------------
-FieldsQG::FieldsQG(const FieldsQG & other, const GeometryQG & geom)
+FieldsQG::FieldsQG(const FieldsQG & other, const GeometryQG & geom, const bool ad)
   : geom_(new GeometryQG(geom)), vars_(other.vars_), lbc_(other.lbc_), time_(other.time_)
 {
   qg_fields_create_f90(keyFlds_, geom_->toFortran(), vars_, lbc_);
-  qg_fields_change_resol_f90(keyFlds_, other.keyFlds_);
+  if (ad) {
+    qg_fields_change_resol_ad_f90(keyFlds_, other.keyFlds_);
+  } else {
+    qg_fields_change_resol_f90(keyFlds_, other.keyFlds_);
+  }
 }
 // -----------------------------------------------------------------------------
 FieldsQG::FieldsQG(const FieldsQG & other, const oops::Variables & vars)
@@ -111,6 +115,13 @@ void FieldsQG::ones() {
   qg_fields_ones_f90(keyFlds_);
 }
 // -----------------------------------------------------------------------------
+void FieldsQG::sqrt() {
+  atlas::FieldSet fields;
+  toFieldSet(fields);
+  util::sqrtFieldSet(fields);
+  fromFieldSet(fields);
+}
+// -----------------------------------------------------------------------------
 void FieldsQG::axpy(const double & zz, const FieldsQG & rhs) {
   qg_fields_axpy_f90(keyFlds_, zz, rhs.keyFlds_);
 }
@@ -150,10 +161,6 @@ void FieldsQG::diff(const FieldsQG & x1, const FieldsQG & x2) {
 // -----------------------------------------------------------------------------
 void FieldsQG::toFieldSet(atlas::FieldSet & afieldset) const {
   qg_fields_to_fieldset_f90(keyFlds_, afieldset.get());
-}
-// -----------------------------------------------------------------------------
-void FieldsQG::toFieldSetAD(const atlas::FieldSet & afieldset) {
-  qg_fields_to_fieldset_ad_f90(keyFlds_, afieldset.get());
 }
 // -----------------------------------------------------------------------------
 void FieldsQG::fromFieldSet(const atlas::FieldSet & afieldset) {
@@ -241,6 +248,9 @@ size_t FieldsQG::serialSize() const {
   qg_fields_sizes_f90(keyFlds_, nx, ny, nz);
   qg_fields_lbc_f90(keyFlds_, lbc);
   size_t nn = nx * ny * nz;
+  size_t nvars = vars_.size();
+  if (vars_.has("z")) nvars--;
+  nn *= nvars;
   if (lbc == 1) {
     nn += 2 * (nx + 1) * nz;
   }

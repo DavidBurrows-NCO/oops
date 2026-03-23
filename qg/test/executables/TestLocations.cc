@@ -5,13 +5,13 @@
  * which can be obtained at http://www.apache.org/licenses/LICENSE-2.0. 
  */
 
-#include "model/QgTraits.h"
+#include "model/QgObsTraits.h"
 #include "oops/runs/Run.h"
-#include "test/interface/Locations.h"
+#include "test/interface/SampledLocations.h"
 
 int main(int argc,  char ** argv) {
   oops::Run run(argc, argv);
-  test::Locations<qg::QgObsTraits> tests;
+  test::SampledLocations<qg::QgObsTraits> tests;
   return run.execute(tests);
 }
 

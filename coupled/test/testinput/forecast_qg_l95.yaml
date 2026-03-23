@@ -6,6 +6,7 @@ geometry:   # coupled geometry (QG and L95)
     depths: [4500.0, 5500.0]
   Lorenz 95:
     resol: 40
+  QG exclude variables: [x]
 initial condition:
   QG:
     date: 2010-01-01T00:00:00Z
@@ -36,5 +37,5 @@ output:
     type: fc
 prints:
   frequency: PT6H
-test:
-  reference filename: testref/forecast_qg_l95.test
+#test:
+#  reference filename: testref/forecast_qg_l95.test

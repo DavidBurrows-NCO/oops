@@ -13,14 +13,21 @@
 #include "eckit/config/LocalConfiguration.h"
 #include "eckit/value/Value.h"
 #include "oops/util/CompositePath.h"
+#include "oops/util/LibOOPS.h"
 #include "oops/util/parameters/ObjectJsonSchema.h"
 #include "oops/util/parameters/ParameterBase.h"
 #include "oops/util/parameters/Parameters.h"
 #include "oops/util/Timer.h"
 
 #ifdef OOPS_HAVE_NLOHMANN_JSON_SCHEMA_VALIDATOR
-#include <regex>
 #include <boost/algorithm/string/replace.hpp>
+#if USE_BOOST_REGEX
+#include <boost/regex.hpp>
+#define REGEX_NAMESPACE boost
+#else
+#include <regex>
+#define REGEX_NAMESPACE std
+#endif
 #include "eckit/log/JSON.h"
 #include <nlohmann/json-schema.hpp>
 #endif
@@ -37,7 +44,7 @@ namespace {
 /// readable.
 class ValidationErrorHandler : public nlohmann::json_schema::basic_error_handler {
  private:
-  void error(const nlohmann::json_pointer<nlohmann::basic_json<>> &pointer,
+  void error(const nlohmann::json::json_pointer &pointer,
              const nlohmann::json &instance,
              const std::string &message) override {
     // The base class implementation sets an internal flag indicating validation failure
@@ -62,9 +69,10 @@ class ValidationErrorHandler : public nlohmann::json_schema::basic_error_handler
                                   "are required to validate - ",
                                   "");
 
-    const std::regex additionalPropertyRegex("validation failed for additional property '(.*?)': "
+    const REGEX_NAMESPACE::regex additionalPropertyRegex(
+                                             "validation failed for additional property '(.*?)': "
                                              "instance invalid as per false-schema");
-    editedMessage = std::regex_replace(editedMessage, additionalPropertyRegex,
+    editedMessage = REGEX_NAMESPACE::regex_replace(editedMessage, additionalPropertyRegex,
                                        std::string("additional properties are not allowed "
                                        "('$1' was unexpected)"));
 
@@ -77,7 +85,7 @@ class ValidationErrorHandler : public nlohmann::json_schema::basic_error_handler
   }
 
   /// Return the path to the given JSON node
-  std::string getPath(const nlohmann::json_pointer<nlohmann::basic_json<>> &pointer) {
+  std::string getPath(const nlohmann::json::json_pointer &pointer) {
     std::string path = pointer.to_string();
     if (path.empty()) {
       // The json_pointer::to_string() method returns an empty string if the pointer refers to
@@ -92,10 +100,10 @@ void checkStringFormat(const std::string &format, const std::string &value) {
   if (format == "duration") {
     // Matches ISO 8601 representations of durations, for example P1Y (a duration of 1 year),
     // PT1H30M (a duration of 1 h and 30 min), P1YT1S (a duration of 1 year and 1 s)
-    static const std::regex regex(
+    static const REGEX_NAMESPACE::regex regex(
           R"(^P(?!$)(\d+Y)?(\d+M)?(\d+W)?(\d+D)?(T(?=\d+[HMS])(\d+H)?(\d+M)?(\d+S)?)?$)");
-    std::smatch matches;
-    if (!std::regex_match(value, matches, regex)) {
+    REGEX_NAMESPACE::smatch matches;
+    if (!REGEX_NAMESPACE::regex_match(value, matches, regex)) {
       throw std::invalid_argument(value + " is not a duration string.");
     }
   } else {
@@ -142,28 +150,32 @@ eckit::LocalConfiguration Parameters::toConfiguration() const {
 
 void Parameters::validate(const eckit::Configuration &config) {
 #ifdef OOPS_HAVE_NLOHMANN_JSON_SCHEMA_VALIDATOR
-  util::Timer timer("oops::Parameters", "validate");
-  std::string strSchema = jsonSchema().toString(true /*includeSchemaKeyword?*/);
-  nlohmann::json jsonSchema = nlohmann::json::parse(strSchema);
+  // Validator off be default, environment variable to switch on e.g.
+  // export VALIDATE_PARAMETERS=1
+  if (LibOOPS::instance().validateParameters()) {
+    util::Timer timer("oops::Parameters", "validate");
+    std::string strSchema = jsonSchema().toString(true /*includeSchemaKeyword?*/);
+    nlohmann::json jsonSchema = nlohmann::json::parse(strSchema);
 
-  std::stringstream jsonStream;
-  {
-    eckit::JSON json(jsonStream);
-    json << config;
+    std::stringstream jsonStream;
+    {
+      eckit::JSON json(jsonStream);
+      json << config;
+    }
+    std::string jsonString = jsonStream.str();
+    if (jsonString == "null") {
+      // Stop the validator from complaining the top-level JSON node is not of the correct type
+      jsonString = "{}";
+    }
+
+    const nlohmann::json jsonConfig = nlohmann::json::parse(jsonString);
+
+    nlohmann::json_schema::json_validator validator(nullptr, checkStringFormat);
+    validator.set_root_schema(jsonSchema);
+
+    ValidationErrorHandler errorHandler;
+    validator.validate(jsonConfig, errorHandler);
   }
-  std::string jsonString = jsonStream.str();
-  if (jsonString == "null") {
-    // Stop the validator from complaining the top-level JSON node is not of the correct type
-    jsonString = "{}";
-  }
-
-  const nlohmann::json jsonConfig = nlohmann::json::parse(jsonString);
-
-  nlohmann::json_schema::json_validator validator(nullptr, checkStringFormat);
-  validator.set_root_schema(jsonSchema);
-
-  ValidationErrorHandler errorHandler;
-  validator.validate(jsonConfig, errorHandler);
 #endif
 }
 

@@ -1,5 +1,6 @@
 /*
  * (C) Copyright 2009-2016 ECMWF.
+ * (C) Crown Copyright 2023, the Met Office.
  *
  * This software is licensed under the terms of the Apache Licence Version 2.0
  * which can be obtained at http://www.apache.org/licenses/LICENSE-2.0.
@@ -19,21 +20,24 @@
 #include <boost/noncopyable.hpp>
 
 #include "eckit/config/LocalConfiguration.h"
+#include "eckit/exception/Exceptions.h"
 #include "oops/assimilation/ControlIncrement.h"
 #include "oops/assimilation/ControlVariable.h"
 #include "oops/assimilation/CostTermBase.h"
 #include "oops/base/Departures.h"
 #include "oops/base/Geometry.h"
-#include "oops/base/GetValuePosts.h"
+#include "oops/base/GetValueTLADs.h"
 #include "oops/base/ObsErrors.h"
 #include "oops/base/Observations.h"
 #include "oops/base/Observers.h"
 #include "oops/base/ObserversTLAD.h"
+#include "oops/base/ObsOperatorBase.h"
+#include "oops/base/ObsOperatorPert.h"
 #include "oops/base/ObsSpaces.h"
-#include "oops/base/ObsTypeParameters.h"
 #include "oops/base/PostProcessor.h"
 #include "oops/base/PostProcessorTLAD.h"
 #include "oops/base/State.h"
+#include "oops/interface/ObsDataVector.h"
 #include "oops/mpi/mpi.h"
 #include "oops/util/DateTime.h"
 #include "oops/util/Logger.h"
@@ -56,21 +60,22 @@ template<typename MODEL, typename OBS> class CostJo : public CostTermBase<MODEL,
   typedef Departures<OBS>               Departures_;
   typedef Observations<OBS>             Observations_;
   typedef Geometry<MODEL>               Geometry_;
-  typedef GetValuePosts<MODEL, OBS>     GetValuePosts_;
+  typedef GetValueTLADs<MODEL, OBS>     GetValueTLADs_;
   typedef State<MODEL>                  State_;
+  typedef ObsDataVector<OBS, int>       ObsDataInt_;
   typedef ObsErrors<OBS>                ObsErrors_;
   typedef ObsSpaces<OBS>                ObsSpaces_;
   typedef Observers<MODEL, OBS>         Observers_;
   typedef ObserversTLAD<MODEL, OBS>     ObserversTLAD_;
+  typedef ObsOperatorBase<OBS>          ObsOperatorBase_;
+  typedef ObsOperatorPert<OBS>          ObsOperatorPert_;
   typedef PostProcessor<State_>         PostProc_;
   typedef PostProcessorTLAD<MODEL>      PostProcTLAD_;
 
  public:
-  typedef ObserversParameters<MODEL, OBS> Parameters_;
-
   /// Construct \f$ J_o\f$ from \f$ R\f$ and \f$ y_{obs}\f$.
-  CostJo(const Parameters_ &, const eckit::mpi::Comm &,
-         const util::DateTime &, const util::DateTime &,
+  CostJo(const eckit::Configuration &, const eckit::mpi::Comm &,
+         const util::TimeWindow &,
          const eckit::mpi::Comm & ctime = oops::mpi::myself());
 
   /// Destructor
@@ -107,20 +112,26 @@ template<typename MODEL, typename OBS> class CostJo : public CostTermBase<MODEL,
   /// Return gradient at first guess ie \f$ R^{-1} {\cal H}(x^t ) - y\f$.
   std::unique_ptr<GeneralizedDepartures> newGradientFG() const override;
 
+  void setObsPert(const Geometry_ &, const Variables &);
+
   /// Reset obs operator trajectory.
   void resetLinearization() override;
 
-  /// Accessor...
+  /// Append new observations
+  void applyContDaUpdate(const eckit::Configuration & cdaConfig) override;
+
+  /// Accessors
   const ObsSpaces_ & obspaces() const {return obspaces_;}
 
  private:
   double printJo(size_t, Departures_ &, std::ostream &) const;
 
-  const Parameters_ params_;
+  const eckit::LocalConfiguration conf_;
   ObsSpaces_ obspaces_;
   std::unique_ptr<Observations_> yobs_;
-  ObsErrors_ Rmat_;
-  Observers_ observers_;
+  std::unique_ptr<ObsErrors_> Rmat_;
+  std::unique_ptr<Observers_> observers_;
+  std::vector<ObsDataInt_> qcflags_;
 
   /// Jo Gradient at first guess : \f$ R^{-1} (H(x_{fg})-y_{obs}) \f$.
   std::unique_ptr<Departures_> gradFG_;
@@ -135,16 +146,19 @@ template<typename MODEL, typename OBS> class CostJo : public CostTermBase<MODEL,
 // =============================================================================
 
 template<typename MODEL, typename OBS>
-CostJo<MODEL, OBS>::CostJo(const Parameters_ & joParams, const eckit::mpi::Comm & comm,
-                           const util::DateTime & winbgn, const util::DateTime & winend,
+CostJo<MODEL, OBS>::CostJo(const eckit::Configuration & joConf, const eckit::mpi::Comm & comm,
+                           const util::TimeWindow & timeWindow,
                            const eckit::mpi::Comm & ctime)
-  : params_(joParams),
-    obspaces_(obsSpaceParameters(params_.observers.value()), comm, winbgn, winend, ctime),
-    Rmat_(obsErrorParameters(params_.observers.value()), obspaces_),
-    observers_(obspaces_, observerParameters(params_.observers.value()),
-               params_.getValues.value()),
-    gradFG_(), obstlad_(), currentConf_()
+  : conf_(joConf),
+    obspaces_(eckit::LocalConfiguration(joConf, "observers"), comm, timeWindow, ctime),
+    yobs_(), Rmat_(), observers_(), gradFG_(), obstlad_(), currentConf_()
 {
+  observers_.reset(new Observers_(obspaces_, joConf));
+  Rmat_.reset(new ObsErrors_(eckit::LocalConfiguration(joConf, "observers"), obspaces_));
+  for (size_t jj = 0; jj < obspaces_.size(); ++jj) {
+    ObsDataInt_ qcflags(obspaces_[jj], obspaces_[jj].obsvariables());
+    qcflags_.push_back(qcflags);
+  }
   Log::trace() << "CostJo::CostJo" << std::endl;
 }
 
@@ -163,11 +177,8 @@ void CostJo<MODEL, OBS>::setPostProc(const CtrlVar_ & xx, const eckit::Configura
                                      PostProc_ & pp) {
   Log::trace() << "CostJo::setPostProc start" << std::endl;
   gradFG_.reset();
-
   currentConf_.reset(new eckit::LocalConfiguration(conf));
-
-  observers_.initialize(xx.state().geometry(), xx.obsVar(), Rmat_, pp, conf);
-
+  observers_->initialize(xx.state().geometry(), xx.obsVar(), *Rmat_, pp, conf);
   Log::trace() << "CostJo::setPostProc done" << std::endl;
 }
 
@@ -176,55 +187,55 @@ void CostJo<MODEL, OBS>::setPostProc(const CtrlVar_ & xx, const eckit::Configura
 template<typename MODEL, typename OBS>
 double CostJo<MODEL, OBS>::computeCost() {
   Log::trace() << "CostJo::computeCost start" << std::endl;
+  bool firstOuterLoop = !yobs_;
+  bool lastOuterLoop =
+    (currentConf_->getInt("iteration") == currentConf_->getInt("total iterations"));
 
   // Obs, simulated obs and departures (held here for nice prints and diagnostics)
-  if (!yobs_)
-    yobs_.reset(new Observations_(obspaces_, "ObsValue"));
   Observations_ yeqv(obspaces_);
-  observers_.finalize(yeqv);
+  observers_->finalize(yeqv, qcflags_);
 
-  // Perturb observations according to obs error statistics and save to output file
-  bool obspert = currentConf_->getBool("obs perturbations", false);
-  if (obspert) {
-    yobs_->perturb(Rmat_);
-    Log::info() << "Perturbed observations: " << *yobs_ << std::endl;
-    bool saveobspert = currentConf_->getBool("save perturbed obs", true);
-    if (saveobspert) yobs_->save("EffectiveObsValue");
+  if (firstOuterLoop) {
+    yobs_.reset(new Observations_(obspaces_, "ObsValue"));
+    Log::info() << "CostJo Observations: " << *yobs_ << std::endl;
+    if (conf_.getBool("obs perturbations", false)) {
+      // Perturb observations according to obs error statistics and save to output file
+      yobs_->perturb(*Rmat_);
+      Log::info() << "Perturbed observations: " << *yobs_ << std::endl;
+      yobs_->save("EffectiveObsValue");
+    }
   }
 
   // Compute observations departures and save to output file
   Departures_ ydep(yeqv - *yobs_);
-  if (currentConf_->has("diagnostics.departures")) {
-    const std::string depname = currentConf_->getString("diagnostics.departures");
-    Departures_ minusydep = ydep;
-    minusydep *= (-1.0);
-    minusydep.save(depname);
-  }
+  const std::string depname = firstOuterLoop ? "ombg"
+                            : lastOuterLoop  ? "oman"
+                            : "innov" + currentConf_->getString("iteration");
+  Departures_ minusydep = ydep;
+  minusydep *= (-1.0);
+  minusydep.save(depname);
 
   // Gradient at first guess (to define inner loop rhs)
   gradFG_.reset(new Departures_(ydep));
-  Rmat_.inverseMultiply(*gradFG_);
+  Rmat_->inverseMultiply(*gradFG_);
 
   // Print diagnostics
-  Log::info() << "Jo Observations:" << std::endl << *yobs_
-          << "End Jo Observations"  << std::endl;
-
-  Log::info() << "Jo Observations Equivalent:" << std::endl << yeqv
-          << "End Jo Observations Equivalent"  << std::endl;
-
-  Log::info() << "Jo Bias Corrected Departures:" << std::endl << ydep
-          << "End Jo Bias Corrected Departures"  << std::endl;
-
-  Log::info() << "Jo Observations Errors:" << std::endl << Rmat_
-          << "End Jo Observations Errors"  << std::endl;
+  Log::info() << "Jo Observations:"              << yobs_->info(qcflags_, "Jo Obs :") << std::endl;
+  Log::info() << "Jo Observations Equivalent:"   <<   yeqv.info(qcflags_, "Jo H(x):") << std::endl;
+  Log::info() << "Jo Bias Corrected Departures:" <<   ydep.info(qcflags_, "Jo Dep :") << std::endl;
+  Log::info() << "Jo Observations Errors:" << std::endl << *Rmat_ << std::endl;
 
   // Print Jo table
   double zjo = 0.0;
+
+  std::vector<eckit::LocalConfiguration> subconfs =
+      eckit::LocalConfiguration(conf_, "observers").getSubConfigurations();
   for (size_t jj = 0; jj < obspaces_.size(); ++jj) {
     zjo += this->printJo(jj, ydep, Log::info());
-  }
-  for (size_t jj = 0; jj < obspaces_.size(); ++jj) {
     this->printJo(jj, ydep, Log::test());
+    if (subconfs[jj].getBool("monitoring only", false)) {
+      (*gradFG_)[jj].zero();
+    }
   }
 
   Log::info() << "CostJo   : Nonlinear Jo = " << zjo << std::endl;
@@ -245,13 +256,14 @@ double CostJo<MODEL, OBS>::printJo(size_t jj, Departures_ & ydep, std::ostream &
 
   if (nobs > 0) {
     zz = 0.5 * dot_product(ydep[jj], (*gradFG_)[jj]);
-    const double err = Rmat_[jj].getRMSE();
+    const double err = (*Rmat_)[jj].getRMSE();
     os << zz << ", nobs = " << nobs << ", Jo/n = " << zz/nobs << ", err = " << err;
   } else {
     os << zz << " --- No Observations";
   }
-
-  if (params_.observers.value()[jj].observer.monitoringOnly) {
+  std::vector<eckit::LocalConfiguration> subconfs =
+      eckit::LocalConfiguration(conf_, "observers").getSubConfigurations();
+  if (subconfs[jj].getBool("monitoring only", false)) {
     os << " (Monitoring only)";
     zz = 0.0;
   }
@@ -267,7 +279,7 @@ template<typename MODEL, typename OBS>
 void CostJo<MODEL, OBS>::setPostProcTraj(const CtrlVar_ & xx, const eckit::Configuration & conf,
                                          const Geometry_ & lowres, PostProcTLAD_ & pptraj) {
   Log::trace() << "CostJo::setPostProcTraj start" << std::endl;
-  obstlad_.reset(new ObserversTLAD_(obspaces_, observerParameters(params_.observers.value())));
+  obstlad_.reset(new ObserversTLAD_(obspaces_, conf_));
   obstlad_->initializeTraj(lowres, xx.obsVar(), pptraj);
   Log::trace() << "CostJo::setPostProcTraj done" << std::endl;
 }
@@ -276,7 +288,7 @@ void CostJo<MODEL, OBS>::setPostProcTraj(const CtrlVar_ & xx, const eckit::Confi
 
 template<typename MODEL, typename OBS>
 void CostJo<MODEL, OBS>::computeCostTraj() {
-  obstlad_->finalizeTraj();
+  obstlad_->finalizeTraj(qcflags_);
   Log::trace() << "CostJo::computeCostTraj done" << std::endl;
 }
 
@@ -330,7 +342,7 @@ std::unique_ptr<GeneralizedDepartures>
 CostJo<MODEL, OBS>::multiplyCovar(const GeneralizedDepartures & v1) const {
   Log::trace() << "CostJo::multiplyCovar start" << std::endl;
   std::unique_ptr<Departures_> y1(new Departures_(dynamic_cast<const Departures_ &>(v1)));
-  Rmat_.multiply(*y1);
+  Rmat_->multiply(*y1);
   return std::move(y1);
 }
 
@@ -341,7 +353,7 @@ std::unique_ptr<GeneralizedDepartures>
 CostJo<MODEL, OBS>::multiplyCoInv(const GeneralizedDepartures & v1) const {
   Log::trace() << "CostJo::multiplyCoInv start" << std::endl;
   std::unique_ptr<Departures_> y1(new Departures_(dynamic_cast<const Departures_ &>(v1)));
-  Rmat_.inverseMultiply(*y1);
+  Rmat_->inverseMultiply(*y1);
   return std::move(y1);
 }
 
@@ -366,10 +378,55 @@ std::unique_ptr<GeneralizedDepartures> CostJo<MODEL, OBS>::newGradientFG() const
 // -----------------------------------------------------------------------------
 
 template<typename MODEL, typename OBS>
+void CostJo<MODEL, OBS>::setObsPert(const Geometry_ & geom, const Variables & incVars) {
+  std::vector<eckit::LocalConfiguration> subconfs =
+      eckit::LocalConfiguration(conf_, "observers").getSubConfigurations();
+
+//  Reset the observation operators to be the linear observation operators contained in *linObsTLAD,
+//  wrapped inside ObsOperatorPert
+  std::vector<std::unique_ptr<ObsOperatorBase_>> obsOpBases;
+  for (std::size_t jj = 0; jj < obspaces_.size(); ++jj) {
+    const eckit::LocalConfiguration obsconf(subconfs[jj], "obs operator");
+    obsOpBases.push_back(std::make_unique<ObsOperatorPert_>(obspaces_[jj], obsconf,
+                                                             (*obstlad_)[jj].linObsOp(), true));
+  }
+  observers_->resetObsPert(geom, std::move(obsOpBases), obstlad_->posts(), incVars);
+  yobs_.reset(new Observations_(this->obspaces(), ""));
+  // Perturb observations according to obs error statistics and save to output file
+  yobs_->perturb(*Rmat_);
+  Log::info() << "Perturbed observations: " << *yobs_ << std::endl;
+  yobs_->save("EffectiveObsValue");
+}
+
+// -----------------------------------------------------------------------------
+
+template<typename MODEL, typename OBS>
 void CostJo<MODEL, OBS>::resetLinearization() {
   Log::trace() << "CostJo::resetLinearization start" << std::endl;
   obstlad_.reset();
   Log::trace() << "CostJo::resetLinearization done" << std::endl;
+}
+
+// -----------------------------------------------------------------------------
+
+template<typename MODEL, typename OBS>
+void CostJo<MODEL, OBS>::applyContDaUpdate(const eckit::Configuration & cdaConfig) {
+  Log::trace() << "CostJo::applyContDaUpdate start" << std::endl;
+  if (conf_.getBool("obs perturbations", false)) {
+    throw eckit::NotImplemented("CostJo: appending to perturbed obs not implemented yet", Here());
+  }
+
+  if (!yobs_) {
+    ABORT("CostJo::applyContDaUpdate: Should not append obs in the first outer loop.");
+  }
+  obspaces_.updateObsSpaces(cdaConfig);
+  yobs_->readAppended("ObsValue");
+  observers_->updateObservers(cdaConfig);
+    for (size_t jj = 0; jj < obspaces_.size(); ++jj) {
+    qcflags_[jj].zeroAppended();
+  }
+
+  Log::trace() << "CostJo::applyContDaUpdate done" << std::endl;
 }
 
 // -----------------------------------------------------------------------------

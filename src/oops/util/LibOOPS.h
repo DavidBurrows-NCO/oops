@@ -44,9 +44,10 @@ class LibOOPS : public eckit::system::Library {
   eckit::Channel& testChannel() const;
 
   void initialise();
-  void testReferenceInitialise(const eckit::LocalConfiguration &);
+  void testReferenceInitialise(const eckit::Configuration &);
   void teeOutput(const std::string &);
   void finalise(bool finaliseMPI = true);
+  bool validateParameters() const {return validate_parameters_;}
 
  protected:
   const void* addr() const override;
@@ -55,6 +56,7 @@ class LibOOPS : public eckit::system::Library {
 
   std::string gitsha1(unsigned int count) const override;
 
+  bool initialised_;
   mutable std::unique_ptr<eckit::Channel> infoChannel_;
   mutable std::unique_ptr<eckit::Channel> debugChannel_;
 
@@ -64,10 +66,14 @@ class LibOOPS : public eckit::system::Library {
 
   size_t rank_;
   bool test_;
+  bool info_;
+  std::string preinfo_;
   bool debug_;
   std::string predebug_;
   bool trace_;
   std::string pretrace_;
+  std::string prestat_;
+  bool validate_parameters_;
 
   // TestReferece associated member variables
   std::stringstream testStream_;

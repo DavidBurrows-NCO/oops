@@ -24,6 +24,7 @@
 #include "oops/util/ObjectCounter.h"
 #include "oops/util/Printable.h"
 #include "oops/util/Timer.h"
+#include "oops/util/TimeWindow.h"
 
 namespace util {
   class DateTime;
@@ -31,7 +32,7 @@ namespace util {
 
 namespace oops {
 
-class Variables;
+class ObsVariables;
 
 // -----------------------------------------------------------------------------
 
@@ -42,12 +43,10 @@ class ObsSpace : public util::Printable,
   typedef GeometryIterator<OBS>           ObsIterator_;
 
  public:
-  typedef typename ObsSpace_::Parameters_ Parameters_;
-
   static const std::string classname() {return "oops::ObsSpace";}
 
-  ObsSpace(const Parameters_ &, const eckit::mpi::Comm &,
-           const util::DateTime &, const util::DateTime &,
+  ObsSpace(const eckit::Configuration &, const eckit::mpi::Comm &,
+           const util::TimeWindow &,
            const eckit::mpi::Comm & time = oops::mpi::myself());
   ~ObsSpace();
 
@@ -57,14 +56,16 @@ class ObsSpace : public util::Printable,
   ObsSpace_ & obsspace() const {return *obsdb_;}  // const problem? YT
 
 /// Assimilation window
-  const util::DateTime & windowStart() const {return obsdb_->windowStart();}
-  const util::DateTime & windowEnd() const {return obsdb_->windowEnd();}
+  const util::DateTime windowStart() const {return obsdb_->windowStart();}
+  const util::DateTime windowEnd() const {return obsdb_->windowEnd();}
+  const util::TimeWindow timeWindow() const {return obsdb_->timeWindow();}
 
-  const Variables & obsvariables() const;
-  const Variables & assimvariables() const;
+  const ObsVariables & obsvariables() const;
+  const ObsVariables & assimvariables() const;
 
 // Other
   const std::string & obsname() const {return obsdb_->obsname();}
+  bool has(const std::string & name) const {return obsdb_->has(name);}
 
   /// Iterator to the first observation
   ObsIterator_ begin() const;
@@ -76,6 +77,9 @@ class ObsSpace : public util::Printable,
 // Save to file
   void save() const;
 
+// Append new obs
+  void updateObsSpace(const eckit::Configuration & appendConfig);
+
  private:
   void print(std::ostream &) const;
 
@@ -86,15 +90,14 @@ class ObsSpace : public util::Printable,
 // -----------------------------------------------------------------------------
 
 template <typename OBS>
-ObsSpace<OBS>::ObsSpace(const Parameters_ & params,
+ObsSpace<OBS>::ObsSpace(const eckit::Configuration & config,
                         const eckit::mpi::Comm & comm,
-                        const util::DateTime & bgn,
-                        const util::DateTime & end,
+                        const util::TimeWindow & timeWindow,
                         const eckit::mpi::Comm & time) : obsdb_(), time_(time) {
   Log::trace() << "ObsSpace<OBS>::ObsSpace starting" << std::endl;
   util::Timer timer(classname(), "ObsSpace");
   size_t init = eckit::system::ResourceUsage().maxResidentSetSize();
-  obsdb_.reset(new ObsSpace_(params, comm, bgn, end, time));
+  obsdb_.reset(new ObsSpace_(config, comm, timeWindow, time));
   size_t current = eckit::system::ResourceUsage().maxResidentSetSize();
   this->setObjectSize(current - init);
   Log::trace() << "ObsSpace<OBS>::ObsSpace done" << std::endl;
@@ -123,6 +126,16 @@ void ObsSpace<OBS>::save() const {
 // -----------------------------------------------------------------------------
 
 template <typename OBS>
+void ObsSpace<OBS>::updateObsSpace(const eckit::Configuration & appendConfig) {
+  Log::trace() << "ObsSpace<OBS>::append starting" << std::endl;
+  util::Timer timer(classname(), "append");
+  obsdb_->updateObsSpace(appendConfig);
+  Log::trace() << "ObsSpace<OBS>::append done" << std::endl;
+}
+
+// -----------------------------------------------------------------------------
+
+template <typename OBS>
 void ObsSpace<OBS>::print(std::ostream & os) const {
   Log::trace() << "ObsSpace<OBS>::print starting" << std::endl;
   util::Timer timer(classname(), "print");
@@ -133,7 +146,7 @@ void ObsSpace<OBS>::print(std::ostream & os) const {
 // -----------------------------------------------------------------------------
 
 template <typename OBS>
-const Variables & ObsSpace<OBS>::obsvariables() const {
+const ObsVariables & ObsSpace<OBS>::obsvariables() const {
   Log::trace() << "ObsSpace<OBS>::obsvariables starting" << std::endl;
   util::Timer timer(classname(), "obsvariables");
   return obsdb_->obsvariables();
@@ -142,7 +155,7 @@ const Variables & ObsSpace<OBS>::obsvariables() const {
 // -----------------------------------------------------------------------------
 
 template <typename OBS>
-const Variables & ObsSpace<OBS>::assimvariables() const {
+const ObsVariables & ObsSpace<OBS>::assimvariables() const {
   Log::trace() << "ObsSpace<OBS>::assimvariables starting" << std::endl;
   util::Timer timer(classname(), "assimvariables");
   return obsdb_->assimvariables();

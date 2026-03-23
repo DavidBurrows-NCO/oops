@@ -25,6 +25,7 @@ extern "C" {
   void datetime_set_f(const char str[], util::DateTime *);
   void datetime_destruct_f(util::DateTime *);
   void datetime_string_f(const util::DateTime *, char str[21]);
+  void datetime_string_io_f(const util::DateTime *, char str[17]);
   void datetime_to_yyyymmddhhmmss_f(const util::DateTime *dt,
                                     int & year, int & month, int & day,
                                     int & hour, int & minute, int & second);
@@ -35,6 +36,8 @@ extern "C" {
   void datetime_update_f(util::DateTime *, const int64_t &);
   void push_to_datetime_vector_f(std::vector<util::DateTime> *,
                                  util::DateTime *);
+  void datetime_format_string_f(const char str[], util::DateTime *,
+                                char newstr[], const int & bufrsize);
 }
 
 }  // namespace util

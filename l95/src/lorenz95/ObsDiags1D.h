@@ -11,19 +11,24 @@
 #include <ostream>
 #include <string>
 
-#include "oops/base/Variables.h"
+#include "oops/base/ObsVariables.h"
 #include "oops/util/Printable.h"
 
 #include "lorenz95/ObsTable.h"
 
+namespace oops {
+  template <typename OBS> class Locations;
+}
+
 namespace lorenz95 {
-  class LocsL95;
+  struct L95ObsTraits;
 
 // -----------------------------------------------------------------------------
 
 class ObsDiags1D : public util::Printable {
  public:
-  ObsDiags1D(const ObsTable &, const LocsL95 &, const oops::Variables &) {}
+  ObsDiags1D(const ObsTable &, const oops::Locations<L95ObsTraits> &,
+             const oops::ObsVariables &) {}
   ~ObsDiags1D() {}
 
 // I/O

@@ -14,35 +14,24 @@
 
 #include <string>
 
-#include "oops/base/ForecastParameters.h"
+#include "eckit/config/LocalConfiguration.h"
 #include "oops/base/Geometry.h"
 #include "oops/base/Model.h"
 #include "oops/base/PostProcessor.h"
 #include "oops/base/State.h"
 #include "oops/base/StateInfo.h"
 #include "oops/base/StateWriter.h"
+#include "oops/base/StructuredGridPostProcessor.h"
+#include "oops/generic/instantiateModelFactory.h"
 #include "oops/interface/ModelAuxControl.h"
 #include "oops/mpi/mpi.h"
 #include "oops/runs/Application.h"
 #include "oops/util/DateTime.h"
 #include "oops/util/Duration.h"
 #include "oops/util/Logger.h"
-#include "oops/util/parameters/Parameter.h"
-#include "oops/util/parameters/Parameters.h"
-#include "oops/util/parameters/RequiredParameter.h"
+#include "oops/util/WorkflowUpdater.h"
 
 namespace oops {
-
-/// Options taken by the Forecast application.
-template <typename MODEL> class ForecastAppParameters : public ApplicationParameters {
-  OOPS_CONCRETE_PARAMETERS(ForecastAppParameters, ApplicationParameters);
-
- public:
-  typedef ForecastParameters<MODEL> ForecastParameters_;
-
-  /// Forecast parameters.
-  ForecastParameters_ fcstConf{this};
-};
 
 // -----------------------------------------------------------------------------
 
@@ -52,44 +41,55 @@ template <typename MODEL> class Forecast : public Application {
   typedef Model<MODEL>                 Model_;
   typedef ModelAuxControl<MODEL>       ModelAux_;
   typedef State<MODEL>                 State_;
-  typedef ForecastAppParameters<MODEL> ForecastAppParameters_;
 
  public:
 // -----------------------------------------------------------------------------
-  explicit Forecast(const eckit::mpi::Comm & comm = oops::mpi::world()) : Application(comm) {}
+  explicit Forecast(const eckit::mpi::Comm & comm = oops::mpi::world()) : Application(comm) {
+    instantiateModelFactory<MODEL>();
+  }
 // -----------------------------------------------------------------------------
   virtual ~Forecast() {}
 // -----------------------------------------------------------------------------
-  int execute(const eckit::Configuration & fullConfig, bool validate) const override {
-//  Deserialize parameters
-    ForecastAppParameters_ params;
-    if (validate) params.validate(fullConfig);
-    params.deserialize(fullConfig);
-
+  int execute(const eckit::Configuration & fullConfig) const override {
 //  Setup resolution
-    const Geometry_ resol(params.fcstConf.geometry, this->getComm());
+    const Geometry_ resol(eckit::LocalConfiguration(fullConfig, "geometry"), this->getComm());
 
 //  Setup Model
-    const Model_ model(resol, params.fcstConf.model.value().modelParameters);
+    const Model_ model(resol, eckit::LocalConfiguration(fullConfig, "model"));
 
 //  Setup initial state
-    State_ xx(resol, params.fcstConf.initialCondition);
+    const eckit::LocalConfiguration initialConfig(fullConfig, "initial condition");
+    State_ xx(resol, initialConfig);
     Log::test() << "Initial state: " << xx << std::endl;
 
 //  Setup augmented state
-    const ModelAux_ moderr(resol, params.fcstConf.modelAuxControl);
+    const ModelAux_ moderr(resol, fullConfig.getSubConfiguration("model aux control"));
 
 //  Setup times
-    const util::Duration fclength = params.fcstConf.forecastLength;
+    const util::Duration fclength(fullConfig.getString("forecast length"));
     const util::DateTime bgndate(xx.validTime());
     const util::DateTime enddate(bgndate + fclength);
     Log::info() << "Running forecast from " << bgndate << " to " << enddate << std::endl;
 
 //  Setup forecast outputs
     PostProcessor<State_> post;
-    post.enrollProcessor(new StateInfo<State_>("fc", params.fcstConf.prints));
-//    params.output.date = bgndate;     DATE SHOULD BE SET HERE, NOT IN YAML
-    post.enrollProcessor(new StateWriter<State_>(params.fcstConf.output));
+
+    eckit::LocalConfiguration prtConfig = fullConfig.getSubConfiguration("prints");
+    post.enrollProcessor(new StateInfo<State_>("fc", prtConfig));
+
+    eckit::LocalConfiguration outConfig(fullConfig, "output");
+    outConfig.set("date", bgndate.toString());
+    post.enrollProcessor(new StateWriter<State_>(outConfig));
+
+    if (fullConfig.has("forecast to structured grid")) {
+      eckit::LocalConfiguration structConfig(fullConfig, "forecast to structured grid");
+      structConfig.set("date", bgndate.toString());
+      post.enrollProcessor(new StructuredGridPostProcessor<MODEL, State_>(structConfig, resol));
+    }
+
+    eckit::LocalConfiguration wflow;
+    wflow.set("frequency", "PT3H");
+    post.enrollProcessor(new WorkflowUpdater<State_>(wflow));
 
 //  Run forecast
     model.forecast(xx, moderr, fclength, post);
@@ -97,16 +97,6 @@ template <typename MODEL> class Forecast : public Application {
     Log::test() << "Final state: " << xx << std::endl;
 
     return 0;
-  }
-// -----------------------------------------------------------------------------
-  void outputSchema(const std::string & outputPath) const override {
-    ForecastAppParameters_ params;
-    params.outputSchema(outputPath);
-  }
-// -----------------------------------------------------------------------------
-  void validateConfig(const eckit::Configuration & fullConfig) const override {
-    ForecastAppParameters_ params;
-    params.validate(fullConfig);
   }
 // -----------------------------------------------------------------------------
  private:

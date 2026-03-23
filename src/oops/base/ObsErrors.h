@@ -18,8 +18,8 @@
 #include <boost/noncopyable.hpp>
 
 #include "oops/base/Departures.h"
-#include "oops/base/ObsError.h"
 #include "oops/base/ObsSpaces.h"
+#include "oops/interface/ObsError.h"
 #include "oops/util/ConfigFunctions.h"  // for vectoriseAndFilter
 #include "oops/util/Printable.h"
 
@@ -32,13 +32,12 @@ class ObsErrors : public util::Printable,
                   private boost::noncopyable {
   typedef Departures<OBS>                Departures_;
   typedef ObsError<OBS>                  ObsError_;
-  typedef ObsErrorParametersWrapper<OBS> Parameters_;
   typedef ObsSpaces<OBS>                 ObsSpaces_;
 
  public:
   static const std::string classname() {return "oops::ObsErrors";}
 
-  ObsErrors(const std::vector<Parameters_> &, const ObsSpaces_ &);
+  ObsErrors(const std::vector<eckit::LocalConfiguration> &, const ObsSpaces_ &);
   ObsErrors(const eckit::Configuration &, const ObsSpaces_ &);
 
 /// Accessor and size
@@ -51,7 +50,12 @@ class ObsErrors : public util::Printable,
 /// Multiply a Departure by \f$R^{-1}\f$
   void inverseMultiply(Departures_ &) const;
 
-/// Generate random perturbation
+  Eigen::MatrixXd localInverseMultiply(const Eigen::MatrixXf &) const;
+
+/// Create local R matrix
+  void localize(Departures_ &) const;
+
+  /// Generate random perturbation
   void randomize(Departures_ &) const;
 
 /// Save obs errors
@@ -59,6 +63,8 @@ class ObsErrors : public util::Printable,
 
   /// returns inverse of observation error variance
   Departures_ inverseVariance() const;
+
+  Eigen::VectorXd local_invVarR() const;
 
  private:
   void print(std::ostream &) const override;
@@ -69,27 +75,35 @@ class ObsErrors : public util::Printable,
 // -----------------------------------------------------------------------------
 
 template <typename OBS>
-ObsErrors<OBS>::ObsErrors(const std::vector<Parameters_> & params,
+ObsErrors<OBS>::ObsErrors(const std::vector<eckit::LocalConfiguration> & obsConfs,
                           const ObsSpaces_ & os) : err_(), os_(os) {
-  ASSERT(params.empty() || params.size() == os.size());
-  const Parameters_ defaultParam;
+  ASSERT(obsConfs.empty() || obsConfs.size() == os.size());
+  const eckit::LocalConfiguration defaultObsConf;
 
   err_.reserve(os.size());
   for (size_t jj = 0; jj < os.size(); ++jj) {
-    const Parameters_ & param = params.empty() ? defaultParam : params[jj];
-    err_.emplace_back(param.obsErrorParameters, os_[jj]);
+    const eckit::LocalConfiguration & obsConf = obsConfs.empty() ? defaultObsConf : obsConfs[jj];
+    err_.emplace_back(obsConf, os_[jj]);
   }
 }
 
 // -----------------------------------------------------------------------------
 
 template <typename OBS>
-ObsErrors<OBS>::ObsErrors(const eckit::Configuration & config,
-                          const ObsSpaces_ & os) :
-  ObsErrors(  // Split config into subconfigurations, extract the "obs error" section from each
-              // of them, then validate and deserialize that section into a Parameters_ object
-            validateAndDeserialize<Parameters_>(util::vectoriseAndFilter(config, "obs error")), os)
-{}
+ObsErrors<OBS>::ObsErrors(const eckit::Configuration & config, const ObsSpaces_ & os)
+  : err_(), os_(os)
+{
+  std::vector<eckit::LocalConfiguration> subconfigs = config.getSubConfigurations();
+  ASSERT(subconfigs.size() == os.size());
+  err_.reserve(os.size());
+  for (size_t jj = 0; jj < os.size(); ++jj) {
+    eckit::LocalConfiguration obsConf;
+    if (subconfigs[jj].has("obs error")) {
+      obsConf = subconfigs[jj].getSubConfiguration("obs error");
+    }
+    err_.emplace_back(obsConf, os_[jj]);
+  }
+}
 
 // -----------------------------------------------------------------------------
 
@@ -106,6 +120,35 @@ template <typename OBS>
 void ObsErrors<OBS>::inverseMultiply(Departures_ & dy) const {
   for (size_t jj = 0; jj < err_.size(); ++jj) {
     err_[jj].inverseMultiply(dy[jj]);
+  }
+}
+
+// -----------------------------------------------------------------------------
+
+template <typename OBS>
+Eigen::MatrixXd ObsErrors<OBS>::localInverseMultiply(const Eigen::MatrixXf & zz) const {
+  size_t i_obs = 0;
+  Eigen::MatrixXf zz_jj;
+  Eigen::MatrixXf zzRinv(zz.rows(), zz.cols());
+  for (size_t jj = 0; jj < err_.size(); ++jj) {
+    // get components of zz from this obs space.
+    // Assumption is that ordering of obs spaces is consistent between
+    // zz and this object.
+    zz_jj = zz.block(0, i_obs, zz.rows(), err_[jj].localDim());
+    zzRinv.block(0, i_obs, zz.rows(), err_[jj].localDim()) =
+        err_[jj].localInverseMultiply(zz_jj);
+    i_obs += err_[jj].localDim();
+  }
+
+  return zzRinv.cast<double>();
+}
+
+// -----------------------------------------------------------------------------
+
+template <typename OBS>
+void ObsErrors<OBS>::localize(Departures_ & locvector) const {
+  for (size_t jj = 0; jj < err_.size(); ++jj) {
+    err_[jj].localize(locvector[jj]);
   }
 }
 
@@ -136,6 +179,24 @@ Departures<OBS> ObsErrors<OBS>::inverseVariance() const {
     invvar[jj] = err_[jj].inverseVariance();
   }
   return invvar;
+}
+
+// -----------------------------------------------------------------------------
+
+template <typename OBS>
+Eigen::VectorXd ObsErrors<OBS>::local_invVarR() const {
+  size_t size = 0;
+  for (size_t jj = 0; jj < err_.size(); ++jj) {
+    size += err_[jj].local_invVarR().size();
+  }
+  Eigen::VectorXd local_invVar(size);
+  size_t offset = 0;
+  for (size_t jj = 0; jj < err_.size(); ++jj) {
+    size_t size_jj = err_[jj].local_invVarR().size();
+    local_invVar.middleRows(offset, size_jj) = err_[jj].local_invVarR();
+    offset += size_jj;
+  }
+  return local_invVar;
 }
 
 // -----------------------------------------------------------------------------

@@ -16,6 +16,7 @@ use random_mod
 use fckit_log_module, only : fckit_log
 
 implicit none
+external abor1_ftn
 private
 
 integer, parameter :: max_string = 800
@@ -89,6 +90,7 @@ enddo
 
 ! clean up
 deallocate(x,x_check)
+call f_conf%final()
 
 end function c_test_uniform_real
 
@@ -159,6 +161,7 @@ enddo
 
 ! clean up
 deallocate(x,x_check)
+call f_conf%final()
 
 end function c_test_uniform_double
 
@@ -224,6 +227,7 @@ enddo
 
 ! clean up
 deallocate(x,x_check)
+call f_conf%final()
 
 end function c_test_uniform_int
 
@@ -289,6 +293,7 @@ enddo
 
 ! clean up
 deallocate(x,x_check)
+call f_conf%final()
 
 end function c_test_uniform_long
 
@@ -393,6 +398,7 @@ enddo
 
 ! clean up
 deallocate(x,x_2d,x_3d,x_check)
+call f_conf%final()
 
 end function c_test_normal_real
 
@@ -496,6 +502,7 @@ enddo
 
 ! clean up
 deallocate(x,x_2d,x_3d,x_check)
+call f_conf%final()
 
 end function c_test_normal_double
 

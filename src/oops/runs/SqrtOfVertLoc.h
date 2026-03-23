@@ -19,6 +19,7 @@
 #include "eckit/config/Configuration.h"
 #include "oops/base/Geometry.h"
 #include "oops/base/Increment.h"
+#include "oops/base/Increment4D.h"
 #include "oops/base/IncrementEnsemble.h"
 #include "oops/base/instantiateCovarFactory.h"
 #include "oops/base/ModelSpaceCovarianceBase.h"
@@ -27,42 +28,11 @@
 #include "oops/interface/State.h"
 #include "oops/mpi/mpi.h"
 #include "oops/runs/Application.h"
+#include "oops/util/ConfigHelpers.h"
 #include "oops/util/Logger.h"
-#include "oops/util/parameters/OptionalParameter.h"
-#include "oops/util/parameters/Parameter.h"
-#include "oops/util/parameters/Parameters.h"
-#include "oops/util/parameters/RequiredParameter.h"
 
 namespace oops {
 
-template <typename MODEL> class SqrtOfVertLocParameters : public ApplicationParameters {
-  OOPS_CONCRETE_PARAMETERS(SqrtOfVertLocParameters, ApplicationParameters)
-
- public:
-  typedef ModelSpaceCovarianceParametersWrapper<MODEL> CovarianceParameters_;
-  typedef typename Geometry<MODEL>::Parameters_        GeometryParameters_;
-  typedef typename State<MODEL>::Parameters_           StateParameters_;
-  typedef typename Increment<MODEL>::WriteParameters_  WriteParameters_;
-
-  Parameter<double> truncationTolerance{"truncation tolerance", 1.0, this};
-
-  RequiredParameter<GeometryParameters_> geometry{"geometry", "geometry parameters", this};
-  RequiredParameter<StateParameters_> background{"background", "background parameters", this};
-
-  RequiredParameter<Variables> perturbedVariables{"perturbed variables",
-        "list of variables to perturb", this};
-
-  RequiredParameter<CovarianceParameters_> backgroundError{"background error",
-        "background error covariance model", this};
-
-  RequiredParameter<size_t> samples{"number of random samples", this};
-  OptionalParameter<size_t> maxNeigOutput{"max neig output",
-        "maximum number of eigenvectors to output", this};
-
-  RequiredParameter<WriteParameters_> output{"output",
-        "where to write the output", this};
-  Parameter<bool> printTestEachMember{"print test for each member", true, this};
-};
 /* -----------------------------------------------------------------------------
 *  @brief this program computes sqrt of the vertical correlation in B
 *  this is done for each grid point by computing the eigen value problem
@@ -74,11 +44,10 @@ template <typename MODEL> class SqrtOfVertLoc : public Application {
   typedef Geometry<MODEL>            Geometry_;
   typedef GeometryIterator<MODEL>    GeometryIterator_;
   typedef Increment<MODEL>           Increment_;
+  typedef Increment4D<MODEL>         Increment4D_;
   typedef IncrementEnsemble<MODEL>   IncrementEnsemble_;
-  typedef State<MODEL>               State_;
-  typedef typename Increment_::WriteParameters_ WriteParameters_;
+  typedef State4D<MODEL>             State4D_;
   typedef ModelSpaceCovarianceBase<MODEL>   ModelSpaceCovariance_;
-  typedef SqrtOfVertLocParameters<MODEL>    Parameters_;
 
  public:
 // -----------------------------------------------------------------------------
@@ -88,41 +57,34 @@ template <typename MODEL> class SqrtOfVertLoc : public Application {
 // -----------------------------------------------------------------------------
   virtual ~SqrtOfVertLoc() = default;
 // -----------------------------------------------------------------------------
-  int execute(const eckit::Configuration & fullConfig, bool validate) const override {
-    Parameters_ params;
-    if (validate) params.validate(fullConfig);
-    params.deserialize(fullConfig);
-
-    const double truncationTolerance = params.truncationTolerance;
+  int execute(const eckit::Configuration & fullConfig) const override {
+    const double truncationTolerance = fullConfig.getDouble("truncation tolerance", 1.0);
 
 //  Setup geometry and background
-    const Geometry_ geometry(params.geometry, this->getComm());
-    const State_ xx(geometry, params.background);
+    const Geometry_ geometry(eckit::LocalConfiguration(fullConfig, "geometry"), this->getComm());
+    const State4D_ xx(geometry, eckit::LocalConfiguration(fullConfig, "background"));
     Log::test() << "Background: " << xx << std::endl;
+    ASSERT(xx.is_3d());
 
 //  Setup variables
-    const Variables & vars = params.perturbedVariables;
+    const Variables vars(fullConfig, "perturbed variables");
 
 //  Setup B matrix
-    const auto &covarParams =
-        params.backgroundError.value().covarianceParameters;
+    const eckit::LocalConfiguration covConf(fullConfig, "background error");
     std::unique_ptr< ModelSpaceCovarianceBase<MODEL> >
-      Bmat(CovarianceFactory<MODEL>::create(geometry, vars, covarParams, xx, xx));
+      Bmat(CovarianceFactory<MODEL>::create(geometry, vars, covConf, xx, xx));
 
 //  Retrieve vertical eigenvectors from B
-    const size_t samples = params.samples;
-    IncrementEnsemble_ perts(geometry, vars, xx.validTime(), samples);
-    size_t maxNeigOutput = samples;
-    if (params.maxNeigOutput.value() != boost::none) {
-      maxNeigOutput = *params.maxNeigOutput.value();
-    }
+    const size_t samples = fullConfig.getInt("number of random samples");
+    IncrementEnsemble_ perts(geometry, vars, xx[0].validTime(), samples);
+    size_t maxNeigOutput = fullConfig.getInt("max neig output", samples);
     size_t truncatedNeig = getVerticalEigenVectors(*Bmat, geometry, perts,
                            truncationTolerance, maxNeigOutput);
 
 //  Inflate truncated columns of sqrt(B) to account for the truncated spectrum
     // (1) compute trace of the truncated correlation matrix
-    Increment_ tmpIncr1(geometry, vars, xx.validTime());
-    Increment_ sumOfSquares(geometry, vars, xx.validTime());
+    Increment_ tmpIncr1(geometry, vars, xx[0].validTime());
+    Increment_ sumOfSquares(geometry, vars, xx[0].validTime());
     sumOfSquares.zero();
     for (size_t jm = 0; jm < truncatedNeig; ++jm) {
       tmpIncr1 = perts[jm];
@@ -143,25 +105,15 @@ template <typename MODEL> class SqrtOfVertLoc : public Application {
 
 //  Output columns of sqrt(B)
     for (size_t jm = 0; jm < truncatedNeig; ++jm) {
-      WriteParameters_ outParams = params.output;
-      outParams.setMember(jm + 1);
+      eckit::LocalConfiguration outConf(fullConfig, "output");
+      util::setMember(outConf, jm + 1);
       perts[jm].schur_product_with(sumOfSquares);  //  Scale eigen vectors
-      perts[jm].write(outParams);
-      if (params.printTestEachMember) {
+      perts[jm].write(outConf);
+      if (fullConfig.getBool("print test for each member", true)) {
         Log::test() << "Columns of sqrt(B) " << jm << perts[jm] << std::endl;
       }
     }
     return 0;
-  }
-// -----------------------------------------------------------------------------
-  void outputSchema(const std::string & outputPath) const override {
-    Parameters_ params;
-    params.outputSchema(outputPath);
-  }
-// -----------------------------------------------------------------------------
-  void validateConfig(const eckit::Configuration & fullConfig) const override {
-    Parameters_ params;
-    params.validate(fullConfig);
   }
 // -----------------------------------------------------------------------------
  private:
@@ -187,9 +139,13 @@ template <typename MODEL> class SqrtOfVertLoc : public Application {
     const eckit::mpi::Comm & mpiComm = geom.getComm();
 
 //  Generate random sample of B
+    Increment4D_ tmp(geom, perts[0].variables(), {perts[0].validTime()});
+    ASSERT(tmp.is_3d());
     size_t samples = perts.size();
     for (size_t jm = 0; jm < samples; ++jm) {
-      cov.randomize(perts[jm]);
+      tmp[0] = perts[jm];
+      cov.randomize(tmp);
+      perts[jm] = tmp[0];
     }
 
 //  Create temp. eigen matrices
@@ -260,14 +216,13 @@ template <typename MODEL> class SqrtOfVertLoc : public Application {
     averageEigenSpectrum *= 1/static_cast<double>(numberOfPointsOnThisPE);
 
 //  Compute average eigen spectrum accross all PEs
-    std::vector<int> totalNumberOfPoints(1);
-    totalNumberOfPoints[0] = numberOfPointsOnThisPE;
-    mpiComm.allReduceInPlace(&totalNumberOfPoints[0], 1, eckit::mpi::sum());
+    int totalNumberOfPoints = numberOfPointsOnThisPE;
+    mpiComm.allReduceInPlace(totalNumberOfPoints, eckit::mpi::sum());
 
     if (numberOfPointsOnThisPE > 0) {
       averageEigenSpectrum = averageEigenSpectrum*
                              static_cast<double>(numberOfPointsOnThisPE)/
-                             static_cast<double>(totalNumberOfPoints[0]);
+                             static_cast<double>(totalNumberOfPoints);
     } else {
       averageEigenSpectrum *= 0;
     }

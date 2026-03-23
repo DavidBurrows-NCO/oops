@@ -14,8 +14,11 @@
 #include <string>
 #include <utility>
 
+#include "atlas/field.h"
+
 #include "eckit/exception/Exceptions.h"
 #include "oops/util/DateTime.h"
+#include "oops/util/FieldSetHelpers.h"
 
 namespace {
 
@@ -81,6 +84,12 @@ namespace mpi {
 
 // ------------------------------------------------------------------------------------------------
 
+const eckit::mpi::Comm & clone(const eckit::mpi::Comm & comm) {
+  return eckit::mpi::comm(comm.name().c_str());
+}
+
+// ------------------------------------------------------------------------------------------------
+
 const eckit::mpi::Comm & world() {
   return eckit::mpi::comm("world");
 }
@@ -89,6 +98,53 @@ const eckit::mpi::Comm & world() {
 
 const eckit::mpi::Comm & myself() {
   return eckit::mpi::self();
+}
+
+// ------------------------------------------------------------------------------------------------
+
+void reduceInPlace(const eckit::mpi::Comm & comm, atlas::FieldSet & fields, const size_t root) {
+  if (comm.size() > 1) {
+    util::Timer timer("oops::mpi", "reduceInPlace");
+    size_t sz = 0;
+    for (const auto & field : fields) {
+      sz += field.size();
+    }
+    std::vector<double> buf(sz);
+
+    size_t index = 0;
+    for (const auto & field : fields) {
+      const auto & view = atlas::array::make_view<double, 2>(field);
+      for (atlas::idx_t i = 0; i < field.shape(0); i++) {
+        for (atlas::idx_t j = 0; j < field.shape(1); j++) {
+          buf[index++] = view(i, j);
+        }
+      }
+    }
+
+    comm.reduceInPlace(buf.data(), sz, eckit::mpi::sum(), root);
+
+    index = 0;
+    for (auto & field : fields) {
+      auto view = atlas::array::make_view<double, 2>(field);
+      for (atlas::idx_t i = 0; i < view.shape(0); i++) {
+        for (atlas::idx_t j = 0; j < view.shape(1); j++) {
+          view(i, j) = buf[index++];
+        }
+      }
+    }
+    ASSERT(index == sz);
+  }
+}
+
+// ------------------------------------------------------------------------------------------------
+
+void allReduceInPlace(const eckit::mpi::Comm & comm, atlas::FieldSet & fields) {
+  if (comm.size() > 1) {
+    util::Timer timer("oops::mpi", "allReduceInPlace");
+    std::vector<double> buf = util::fieldSetToBuffer(fields);
+    comm.allReduceInPlace(buf.data(), buf.size(), eckit::mpi::sum());
+    util::fieldSetFromBuffer(fields, buf);
+  }
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -180,6 +236,62 @@ void exclusiveScan(const eckit::mpi::Comm &comm, size_t &x) {
   std::vector<size_t> xs(comm.size());
   comm.allGather(x, xs.begin(), xs.end());
   x = std::accumulate(xs.begin(), xs.begin() + comm.rank(), 0);
+}
+
+// ------------------------------------------------------------------------------------------------
+void broadcastBool(const eckit::mpi::Comm & comm, bool & boolVar, const size_t root) {
+    // Send bool as int since eckit MPI broadcast doesn't accept bool
+    int tempInt;
+    if (comm.rank() == root) {
+        tempInt = static_cast<int>(boolVar);
+        comm.broadcast(tempInt, root);
+    } else {
+        comm.broadcast(tempInt, root);
+        boolVar = static_cast<bool>(tempInt);
+    }
+}
+
+void broadcastString(const eckit::mpi::Comm & comm, std::string & stringVar, const size_t root) {
+    std::vector<char> buffer;
+    if (comm.rank() == root) {
+        // Send string as vector of char since eckit MPI broadcast doesn't accept string
+        buffer.resize(stringVar.size() + 1);  // allow for trailing NULL
+        strncpy(buffer.data(), stringVar.data(), stringVar.size());
+        buffer[stringVar.size()] = '\0';      // make sure there is a trailing NULL
+        broadcastVector<char>(comm, buffer, root);
+    } else {
+        broadcastVector<char>(comm, buffer, root);
+        stringVar = buffer.data();
+    }
+}
+
+// ------------------------------------------------------------------------------------------------
+
+// MPI tag values for send/receive utilities
+static const int msgIsSize = 1;
+static const int msgIsData = 2;
+
+void sendString(const eckit::mpi::Comm & comm, const std::string & stringVar,
+                                               const int toRank)  {
+    // First send the string length, then send the string
+    int stringSize = stringVar.size();
+    std::vector<char> buffer(stringSize + 1);    // Allow for trailing NULL
+    strncpy(buffer.data(), stringVar.data(), stringSize);
+    buffer[stringSize] = '\0';
+    comm.send<int>(&stringSize, 1, toRank, msgIsSize);
+    comm.send<char>(buffer.data(), buffer.size(), toRank, msgIsData);
+}
+
+void receiveString(const eckit::mpi::Comm & comm, std::string & stringVar,
+                                                  const int fromRank) {
+    // First receive the string length, then receive the string
+    // The string will be coming in a vector of char
+    int stringSize;
+    comm.receive<int>(&stringSize, 1, fromRank, msgIsSize);
+    // Can't assign directly to a string.data() pointer (which is const);
+    std::vector<char> buffer(stringSize + 1);
+    comm.receive<char>(buffer.data(), buffer.size(), fromRank, msgIsData);
+    stringVar = buffer.data();
 }
 
 }  // namespace mpi

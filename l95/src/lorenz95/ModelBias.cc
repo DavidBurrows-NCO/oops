@@ -1,5 +1,6 @@
 /*
  * (C) Copyright 2009-2016 ECMWF.
+ * (C) Crown Copyright 2023, the Met Office.
  * 
  * This software is licensed under the terms of the Apache Licence Version 2.0
  * which can be obtained at http://www.apache.org/licenses/LICENSE-2.0. 
@@ -20,12 +21,12 @@
 // -----------------------------------------------------------------------------
 namespace lorenz95 {
 // -----------------------------------------------------------------------------
-ModelBias::ModelBias(const Resolution &, const Parameters_ & parameters)
+ModelBias::ModelBias(const Resolution &, const eckit::Configuration & conf)
   : bias_(0.0), active_(false)
 {
-  oops::Log::trace() << "ModelBias::ModelBias conf is:" << parameters << std::endl;
-  if (parameters.bias.value() != boost::none) {
-    bias_ = *parameters.bias.value();
+  oops::Log::trace() << "ModelBias::ModelBias conf is:" << conf << std::endl;
+  if (conf.has("bias")) {
+    bias_ = conf.getDouble("bias");
     active_ = true;
   }
 }
@@ -42,13 +43,18 @@ ModelBias::ModelBias(const ModelBias & other, const bool copy)
   if (active_ && copy) bias_ = other.bias_;
 }
 // -----------------------------------------------------------------------------
+ModelBias & ModelBias::operator=(const ModelBias & other) {
+  if (active_) bias_ = other.bias_;
+  return *this;
+}
+// -----------------------------------------------------------------------------
 ModelBias & ModelBias::operator+=(const ModelBiasCorrection & dx) {
   if (active_) bias_ += dx.bias();
   return *this;
 }
 // -----------------------------------------------------------------------------
 void ModelBias::print(std::ostream & os) const {
-  if (active_) {os << "ModelBias = " << bias_;}
+  if (active_) {os << std::endl << "ModelBias = " << bias_;}
 }
 // -----------------------------------------------------------------------------
 }  // namespace lorenz95

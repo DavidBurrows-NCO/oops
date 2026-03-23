@@ -17,9 +17,9 @@
 
 #include <boost/noncopyable.hpp>
 
+#include "lorenz95/ObsData1D.h"
 #include "lorenz95/ObservationTLAD.h"
 #include "lorenz95/ObsTable.h"
-
 #include "oops/base/Variables.h"
 #include "oops/util/ObjectCounter.h"
 #include "oops/util/Printable.h"
@@ -29,14 +29,16 @@ namespace eckit {
   class Configuration;
 }
 
+namespace oops {
+  template <typename OBS> class Locations;
+}
+
 namespace lorenz95 {
+  struct L95ObsTraits;
   class GomL95;
-  class LocsL95;
   class ObsBias;
   class ObsDiags1D;
   class ObsVec1D;
-
-/// Observation for Lorenz 95 model.
 /*!
  *  ObservationL95 defines ObsOperator for Lorenz 95 model.
  */
@@ -47,19 +49,22 @@ class ObservationL95 : public util::Printable,
                        private boost::noncopyable,
                        private util::ObjectCounter<ObservationL95> {
  public:
-  typedef ObservationL95Parameters Parameters_;
+  typedef ObsData1D<int> QCFlags_;
 
   static const std::string classname() {return "lorenz95::ObservationL95";}
 
-  ObservationL95(const ObsTable &, const Parameters_ &);
+  ObservationL95(const ObsTable &, const eckit::Configuration &);
   ~ObservationL95();
 
 // Obs Operators
-  void simulateObs(const GomL95 &, ObsVec1D &, const ObsBias &, ObsVec1D &, ObsDiags1D &) const;
+  void simulateObs(const GomL95 &, ObsVec1D &, const ObsBias &,
+                   const QCFlags_ &, ObsVec1D &, ObsDiags1D &) const;
 
 // Other
   const oops::Variables & requiredVars() const {return inputs_;}
-  std::unique_ptr<LocsL95> locations() const;
+  oops::Locations<L95ObsTraits> locations() const;
+
+  void computeReducedVars(const oops::Variables &, GomL95 &) const {}
 
   const ObsTable & table() const {return obsdb_;}
 

@@ -1,7 +1,8 @@
 cost function:
   cost type: 4D-Var
-  window begin: 2010-01-01T00:00:00Z
-  window length: PT24H
+  time window:
+    begin: 2010-01-01T00:00:00Z
+    length: PT24H
   analysis variables: [x]
   geometry:
     nx: 40
@@ -15,6 +16,7 @@ cost function:
     filename: Data/forecast.fc.2009-12-31T00:00:00Z.P1D.nc
   background error:
     covariance model: QgError
+    no outer loop update: true
     horizontal_length_scale: 2.2e6
     maximum_condition_number: 1.0e6
     standard_deviation: 1.8e7
@@ -27,11 +29,9 @@ cost function:
         obs type: Stream
       obs space:
         obsdatain:
-          engine:
-            obsfile: Data/truth.obs4d_24h.nc
+          obsfile: Data/truth.obs4d_24h.nc
         obsdataout:
-          engine:
-            obsfile: Data/4dvar_dripcg.obs4d_24h.nc
+          obsfile: Data/4dvar_dripcg.obs4d_24h.nc
         obs type: Stream
     - obs error:
         covariance model: diagonal
@@ -39,11 +39,9 @@ cost function:
         obs type: Wind
       obs space:
         obsdatain:
-          engine:
-            obsfile: Data/truth.obs4d_24h.nc
+          obsfile: Data/truth.obs4d_24h.nc
         obsdataout:
-          engine:
-            obsfile: Data/4dvar_dripcg.obs4d_24h.nc
+          obsfile: Data/4dvar_dripcg.obs4d_24h.nc
         obs type: Wind
     - obs error:
         covariance model: diagonal
@@ -51,11 +49,9 @@ cost function:
         obs type: WSpeed
       obs space:
         obsdatain:
-          engine:
-            obsfile: Data/truth.obs4d_24h.nc
+          obsfile: Data/truth.obs4d_24h.nc
         obsdataout:
-          engine:
-            obsfile: Data/4dvar_dripcg.obs4d_24h.nc
+          obsfile: Data/4dvar_dripcg.obs4d_24h.nc
         obs type: WSpeed
   constraints:
   - jcdfi:
@@ -75,12 +71,10 @@ variational:
       depths: [4500.0, 5500.0]
     linear model:
       trajectory:
-        tstep: PT30M
+        tstep: PT1H
       tstep: PT1H
       variable change: Identity
       name: QgTLM
-    diagnostics:
-      departures: ombg
   - gradient norm reduction: 1.0e-10
     ninner: 15
     geometry:
@@ -90,12 +84,10 @@ variational:
     linear model:
       trajectory:
         tstep: PT30M
-      tstep: PT1H
+      tstep: PT30M
       variable change: Identity
       name: QgTLM
 final:
-  diagnostics:
-    departures: oman
   prints:
     frequency: PT1H
 output:

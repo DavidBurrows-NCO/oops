@@ -17,49 +17,15 @@
 
 #include "oops/base/State.h"
 #include "oops/base/Variables.h"
-#include "oops/base/WriteParametersBase.h"
+#include "oops/util/abor1_cpp.h"
 #include "oops/util/DateTime.h"
 #include "oops/util/Duration.h"
 #include "oops/util/Printable.h"
 
 #include "oops/coupled/GeometryCoupled.h"
+#include "oops/coupled/UtilsCoupled.h"
 
 namespace oops {
-
-
-// -----------------------------------------------------------------------------
-/// Parameters for the State describing a coupled model state (used in ctor and read)
-template<class... MODELs>
-class StateCoupledParameters : public Parameters {
-  OOPS_CONCRETE_PARAMETERS(StateCoupledParameters, Parameters)
-
-  /// Type of tuples stored in the StateCoupledParameters
-  using RequiredParametersTupleT =
-        std::tuple<RequiredParameter<typename State<MODELs>::Parameters_>...>;
-  /// Tuple that can be passed to the Parameter ctor
-  using RequiredParameterInit = std::tuple<const char *, Parameters *>;
-
- public:
-  /// Tuple of all State Parameters.
-  RequiredParametersTupleT states{RequiredParameterInit(MODELs::name().c_str(), this) ... };
-};
-
-// -----------------------------------------------------------------------------
-/// Parameters for the State describing how to output a coupled model state
-template<class... MODELs>
-class StateCoupledWriteParameters : public WriteParametersBase {
-  OOPS_CONCRETE_PARAMETERS(StateCoupledWriteParameters, WriteParametersBase)
-
-  /// Type of tuples stored in the StateCoupledWriteParameters
-  using RequiredParametersTupleT =
-        std::tuple<RequiredParameter<typename State<MODELs>::WriteParameters_>...>;
-  /// Tuple that can be passed to the Parameter ctor
-  using RequiredParameterInit = std::tuple<const char *, Parameters *>;
-
- public:
-  /// Tuple of all Write state Parameters.
-  RequiredParametersTupleT states{RequiredParameterInit(MODELs::name().c_str(), this) ... };
-};
 
 // -----------------------------------------------------------------------------
 /// Coupled model state
@@ -68,13 +34,11 @@ class StateCoupled : public util::Printable {
   typedef GeometryCoupled<MODEL1, MODEL2>  GeometryCoupled_;
 
  public:
-  typedef StateCoupledParameters<MODEL1, MODEL2>      Parameters_;
-  typedef StateCoupledWriteParameters<MODEL1, MODEL2> WriteParameters_;
-
   /// Constructor, destructor
   StateCoupled(const GeometryCoupled_ &, const Variables &, const util::DateTime &);
-  StateCoupled(const GeometryCoupled_ &, const Parameters_ &);
+  StateCoupled(const GeometryCoupled_ &, const eckit::Configuration &);
   StateCoupled(const GeometryCoupled_ &, const StateCoupled &);
+  StateCoupled(const Variables &, const StateCoupled &);
   StateCoupled(const StateCoupled &);
   virtual ~StateCoupled();
   StateCoupled & operator=(const StateCoupled &);
@@ -84,6 +48,13 @@ class StateCoupled : public util::Printable {
   State<MODEL2> & state2() {ASSERT(xx2_); return *xx2_;}
   const State<MODEL1> & state1() const {ASSERT(xx1_); return *xx1_;}
   const State<MODEL2> & state2() const {ASSERT(xx2_); return *xx2_;}
+  // Specialized access for ownership sharing with State4D
+  const std::shared_ptr<State<MODEL1>>& getStatePtr1() const { return xx1_; }
+  const std::shared_ptr<State<MODEL2>>& getStatePtr2() const { return xx2_; }
+
+  /// ATLAS
+  void toFieldSet(atlas::FieldSet &) const {ABORT("toFieldSet not implemented");}
+  void fromFieldSet(const atlas::FieldSet &) {ABORT("fromFieldSet not implemented");}
 
   /// Accessor to the state's valid time
   const util::DateTime validTime() const;
@@ -91,8 +62,8 @@ class StateCoupled : public util::Printable {
   void updateTime(const util::Duration & dt);
 
   /// I/O and diagnostics
-  void read(const Parameters_ &);
-  void write(const WriteParameters_ &) const;
+  void read(const eckit::Configuration &);
+  void write(const eckit::Configuration &) const;
   double norm() const;
   std::shared_ptr<const GeometryCoupled_> geometry() const {return geom_;}
   const Variables & variables() const {return vars_;}
@@ -109,8 +80,8 @@ class StateCoupled : public util::Printable {
  private:
   void print(std::ostream &) const;
   std::shared_ptr<const GeometryCoupled_> geom_;
-  std::unique_ptr<State<MODEL1>> xx1_;
-  std::unique_ptr<State<MODEL2>> xx2_;
+  std::shared_ptr<State<MODEL1>> xx1_;
+  std::shared_ptr<State<MODEL2>> xx2_;
   bool parallel_;
   Variables vars_;  // Add 'updateVars' method when implementing coupled variable change
 };
@@ -123,18 +94,19 @@ StateCoupled<MODEL1, MODEL2>::StateCoupled(const GeometryCoupled_ & resol,
                                            const util::DateTime & time)
   : geom_(new GeometryCoupled_(resol)), xx1_(), xx2_(), parallel_(resol.isParallel()) {
   Log::trace() << "StateCoupled::StateCoupled starting" << std::endl;
+  std::vector<Variables> splitvars = splitVariables(vars, resol.variables());
   if (parallel_) {
     if (resol.modelNumber() == 1) {
-      xx1_ = std::make_unique<State<MODEL1>>(resol.geometry1(), vars, time);
+      xx1_ = std::make_shared<State<MODEL1>>(resol.geometry1(), splitvars[0], time);
       vars_ = xx1_->variables();
     }
     if (resol.modelNumber() == 2) {
-      xx2_ = std::make_unique<State<MODEL2>>(resol.geometry2(), vars, time);
+      xx2_ = std::make_shared<State<MODEL2>>(resol.geometry2(), splitvars[1], time);
       vars_ = xx2_->variables();
     }
   } else {
-    xx1_ = std::make_unique<State<MODEL1>>(resol.geometry1(), vars, time);
-    xx2_ = std::make_unique<State<MODEL2>>(resol.geometry2(), vars, time);
+    xx1_ = std::make_shared<State<MODEL1>>(resol.geometry1(), splitvars[0], time);
+    xx2_ = std::make_shared<State<MODEL2>>(resol.geometry2(), splitvars[1], time);
     vars_ = xx1_->variables();
     vars_ += xx2_->variables();
   }
@@ -145,22 +117,24 @@ StateCoupled<MODEL1, MODEL2>::StateCoupled(const GeometryCoupled_ & resol,
 
 template<typename MODEL1, typename MODEL2>
 StateCoupled<MODEL1, MODEL2>::StateCoupled(const GeometryCoupled_ & resol,
-                                           const Parameters_ & params)
+                                           const eckit::Configuration & config)
   : geom_(new GeometryCoupled_(resol)), xx1_(), xx2_(), parallel_(resol.isParallel()) {
   Log::trace() << "StateCoupled::StateCoupled read starting" << std::endl;
 
+  const eckit::LocalConfiguration conf1(config, MODEL1::name());
+  const eckit::LocalConfiguration conf2(config, MODEL2::name());
   if (parallel_) {
     if (resol.modelNumber() == 1) {
-      xx1_ = std::make_unique<State<MODEL1>>(resol.geometry1(), std::get<0>(params.states));
+      xx1_ = std::make_shared<State<MODEL1>>(resol.geometry1(), conf1);
       vars_ = xx1_->variables();
     }
     if (resol.modelNumber() == 2) {
-      xx2_ = std::make_unique<State<MODEL2>>(resol.geometry2(), std::get<1>(params.states));
+      xx2_ = std::make_shared<State<MODEL2>>(resol.geometry2(), conf2);
       vars_ = xx2_->variables();
     }
   } else {
-    xx1_ = std::make_unique<State<MODEL1>>(resol.geometry1(), std::get<0>(params.states));
-    xx2_ = std::make_unique<State<MODEL2>>(resol.geometry2(), std::get<1>(params.states));
+    xx1_ = std::make_shared<State<MODEL1>>(resol.geometry1(), conf1);
+    xx2_ = std::make_shared<State<MODEL2>>(resol.geometry2(), conf2);
     vars_ = xx1_->variables();
     vars_ += xx2_->variables();
   }
@@ -176,9 +150,18 @@ StateCoupled<MODEL1, MODEL2>::StateCoupled(const GeometryCoupled_ & resol,
     vars_(other.vars_) {
   Log::trace() << "StateCoupled::StateCoupled interpolated starting" << std::endl;
   ASSERT(parallel_ == other.parallel_);
-  if (other.xx1_) xx1_ = std::make_unique<State<MODEL1>>(resol.geometry1(), *other.xx1_);
-  if (other.xx2_) xx2_ = std::make_unique<State<MODEL2>>(resol.geometry2(), *other.xx2_);
+  if (other.xx1_) xx1_ = std::make_shared<State<MODEL1>>(resol.geometry1(), *other.xx1_);
+  if (other.xx2_) xx2_ = std::make_shared<State<MODEL2>>(resol.geometry2(), *other.xx2_);
   Log::trace() << "StateCoupled::StateCoupled interpolated done" << std::endl;
+}
+
+// -----------------------------------------------------------------------------
+
+template<typename MODEL1, typename MODEL2>
+StateCoupled<MODEL1, MODEL2>::StateCoupled(const oops::Variables & vars, const StateCoupled & other)
+  : StateCoupled(other) {
+  throw eckit::NotImplemented("StateCoupled::StateCoupled(const oops::Variables &,"
+    " const StateCoupled &) not implemented", Here());
 }
 
 // -----------------------------------------------------------------------------
@@ -187,8 +170,8 @@ template<typename MODEL1, typename MODEL2>
 StateCoupled<MODEL1, MODEL2>::StateCoupled(const StateCoupled & other)
   : geom_(other.geom_), xx1_(), xx2_(), parallel_(other.parallel_), vars_(other.vars_) {
   Log::trace() << "StateCoupled::StateCoupled starting copy" << std::endl;
-  if (other.xx1_) xx1_ = std::make_unique<State<MODEL1>>(*other.xx1_);
-  if (other.xx2_) xx2_ = std::make_unique<State<MODEL2>>(*other.xx2_);
+  if (other.xx1_) xx1_ = std::make_shared<State<MODEL1>>(*other.xx1_);
+  if (other.xx2_) xx2_ = std::make_shared<State<MODEL2>>(*other.xx2_);
   Log::trace() << "StateCoupled::StateCoupled copy done" << std::endl;
 }
 
@@ -216,20 +199,24 @@ StateCoupled<MODEL1, MODEL2> & StateCoupled<MODEL1, MODEL2>::operator=(const Sta
 // -----------------------------------------------------------------------------
 
 template<typename MODEL1, typename MODEL2>
-void StateCoupled<MODEL1, MODEL2>::read(const Parameters_ & params) {
+void StateCoupled<MODEL1, MODEL2>::read(const eckit::Configuration & config) {
   Log::trace() << "StateCoupled::read starting" << std::endl;
-  if (xx1_) xx1_->read(std::get<0>(params.states));
-  if (xx2_) xx2_->read(std::get<1>(params.states));
+  const eckit::LocalConfiguration conf1(config, MODEL1::name());
+  const eckit::LocalConfiguration conf2(config, MODEL2::name());
+  if (xx1_) xx1_->read(conf1);
+  if (xx2_) xx2_->read(conf2);
   Log::trace() << "StateCoupled::read done" << std::endl;
 }
 
 // -----------------------------------------------------------------------------
 
 template<typename MODEL1, typename MODEL2>
-void StateCoupled<MODEL1, MODEL2>::write(const WriteParameters_ & params) const {
+void StateCoupled<MODEL1, MODEL2>::write(const eckit::Configuration & config) const {
   Log::trace() << "StateCoupled::write starting" << std::endl;
-  if (xx1_) xx1_->write(std::get<0>(params.states));
-  if (xx2_) xx2_->write(std::get<1>(params.states));
+  const eckit::LocalConfiguration conf1(config, MODEL1::name());
+  const eckit::LocalConfiguration conf2(config, MODEL2::name());
+  if (xx1_) xx1_->write(conf1);
+  if (xx2_) xx2_->write(conf2);
   Log::trace() << "StateCoupled::write done" << std::endl;
 }
 

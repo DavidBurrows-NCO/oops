@@ -1,8 +1,8 @@
 /*
  * (C) Copyright 2019  UCAR
- * 
+ *
  * This software is licensed under the terms of the Apache Licence Version 2.0
- * which can be obtained at http://www.apache.org/licenses/LICENSE-2.0. 
+ * which can be obtained at http://www.apache.org/licenses/LICENSE-2.0.
  */
 
 #ifndef QG_MODEL_OBSDATAQG_H_
@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-#include "oops/base/Variables.h"
+#include "oops/base/ObsVariables.h"
 #include "oops/util/Logger.h"
 #include "oops/util/ObjectCounter.h"
 #include "oops/util/Printable.h"
@@ -33,7 +33,8 @@ class ObsDataQG : public util::Printable,
  public:
   static const std::string classname() {return "qg::ObsDataQG";}
 
-  ObsDataQG(const ObsSpaceQG &, const oops::Variables &, const std::string &);
+  explicit ObsDataQG(const ObsSpaceQG &, const oops::ObsVariables &,
+                     const std::string &);
   ObsDataQG(const ObsDataQG &);
   explicit ObsDataQG(const ObsVecQG &);
   ~ObsDataQG() {}
@@ -49,18 +50,19 @@ class ObsDataQG : public util::Printable,
 // I/O
   void read(const std::string &);
   void save(const std::string &) const;
+  void readAppended(const std::string &);
+  void zeroAppended();
 
   const int & toFortran() const {return data_.toFortran();}
   const ObsVecQG & vect() const {return data_;}
  private:
   void print(std::ostream &) const;
-
   ObsVecQG data_;
 };
 //-----------------------------------------------------------------------------
 
 template<typename DATATYPE>
-ObsDataQG<DATATYPE>::ObsDataQG(const ObsSpaceQG & os, const oops::Variables & var,
+ObsDataQG<DATATYPE>::ObsDataQG(const ObsSpaceQG & os, const oops::ObsVariables & var,
                                const std::string & name): data_(os, name) {
 }
 // -----------------------------------------------------------------------------
@@ -106,6 +108,16 @@ void ObsDataQG<DATATYPE>::save(const std::string & name) const {
 template<typename DATATYPE>
 void ObsDataQG<DATATYPE>::print(std::ostream & os) const {
   os << data_;
+}
+// -----------------------------------------------------------------------------
+template<typename DATATYPE>
+void ObsDataQG<DATATYPE>::readAppended(const std::string & name) {
+  throw eckit::NotImplemented("ObsDataQG::readAppended() is not implemented.", Here());
+}
+// -----------------------------------------------------------------------------
+template<typename DATATYPE>
+void ObsDataQG<DATATYPE>::zeroAppended() {
+  throw eckit::NotImplemented("ObsDataQG::zeroAppended() is not implemented.", Here());
 }
 // -----------------------------------------------------------------------------
 }  // namespace qg

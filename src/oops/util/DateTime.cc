@@ -16,6 +16,7 @@
 #include <iomanip>
 #include <istream>
 #include <limits>
+#include <regex>
 #include <sstream>
 #include <string>
 
@@ -29,7 +30,7 @@ namespace util {
 
 // -----------------------------------------------------------------------------
 
-DateTime::DateTime() : date_(0), time_(0) {
+DateTime::DateTime() : date_(0), time_(-1) {
 }
 
 // -----------------------------------------------------------------------------
@@ -125,6 +126,34 @@ std::string DateTime::toString() const {
 
 // -----------------------------------------------------------------------------
 
+std::string DateTime::toStringIO() const {
+  failIfUnset();
+
+  int year;
+  int month;
+  int day;
+  int hour;
+  int minute;
+  int second;
+
+  df::julianToDate(date_, year, month, day);
+  df::secondToHms(time_, hour, minute, second);
+
+  std::ostringstream os;
+  os << std::setfill('0');
+  os << std::setw(4) << year;
+  os << std::setw(2) << month;
+  os << std::setw(2) << day;
+  os.put('T');
+  os << std::setw(2) << hour;
+  os << std::setw(2) << minute;
+  os << std::setw(2) << second;
+  os.put('Z');
+  return os.str();
+}
+
+// -----------------------------------------------------------------------------
+
 void DateTime::toYYYYMMDDhhmmss(int & year, int & month, int & day,
                                 int & hour, int & minute, int & second) const {
   df::julianToDate(date_, year, month, day);
@@ -144,6 +173,38 @@ void DateTime::toYYYYMMDDhhmmss(int & YYYYMMDD, int & hhmmss) const {
   toYYYYMMDDhhmmss(year, month, day, hour, minute, second);
   YYYYMMDD = (year * 10000) + (month * 100) + day;
   hhmmss = (hour * 10000) + (minute * 100) + second;
+}
+
+// -----------------------------------------------------------------------------
+
+void DateTime::toYYYYMMDDhhmmss(std::string & year, std::string & month,
+                                std::string & day, std::string & hour,
+                                std::string & minute, std::string & second) const {
+  int yearInt;
+  int monthInt;
+  int dayInt;
+  int hourInt;
+  int minuteInt;
+  int secondInt;
+
+  this->toYYYYMMDDhhmmss(yearInt, monthInt, dayInt, hourInt, minuteInt, secondInt);
+
+  // Convert year integer to string
+  year = std::to_string(yearInt);
+
+  // Convert others to string with padding
+  std::ostringstream oss;
+
+  oss.str(""); oss << std::setw(2) << std::setfill('0') << monthInt;
+  month = oss.str();
+  oss.str(""); oss << std::setw(2) << std::setfill('0') << dayInt;
+  day = oss.str();
+  oss.str(""); oss << std::setw(2) << std::setfill('0') << hourInt;
+  hour = oss.str();
+  oss.str(""); oss << std::setw(2) << std::setfill('0') << minuteInt;
+  minute = oss.str();
+  oss.str(""); oss << std::setw(2) << std::setfill('0') << secondInt;
+  second = oss.str();
 }
 
 // -----------------------------------------------------------------------------
@@ -287,7 +348,7 @@ bool DateTime::operator>=(const DateTime& other) const {
 // -----------------------------------------------------------------------------
 
 void DateTime::failIfUnset() const {
-  if (date_ == 0) {
+  if (date_ == 0 && time_ == -1) {
     throw eckit::BadValue("DateTime was default-constructed and never set");
   }
 }
@@ -296,6 +357,12 @@ void DateTime::failIfUnset() const {
 
 std::size_t DateTime::timestamp() const {
   return date_ * 25 + time_;
+}
+
+// -----------------------------------------------------------------------------
+
+bool DateTime::isSet() const {
+  return !(date_ == 0 && time_ == -1);
 }
 
 // -----------------------------------------------------------------------------
@@ -323,6 +390,33 @@ std::size_t hash_value(const util::DateTime& d) {
 }
 
 // -----------------------------------------------------------------------------
+std::string DateTime::formatString(const std::string & templatedString) const {
+  failIfUnset();
+
+  // Get datetime as integers for
+  // ----------------------------
+  std::string year;
+  std::string month;
+  std::string day;
+  std::string hour;
+  std::string minute;
+  std::string second;
+  this->toYYYYMMDDhhmmss(year, month, day, hour, minute, second);
+
+  // Copy the incoming string
+  std::string newStr = templatedString;
+
+  // Use regex_replace to replace the strings
+  newStr = std::regex_replace(newStr, std::regex("%Y"), year);
+  newStr = std::regex_replace(newStr, std::regex("%m"), month);
+  newStr = std::regex_replace(newStr, std::regex("%d"), day);
+  newStr = std::regex_replace(newStr, std::regex("%H"), hour);
+  newStr = std::regex_replace(newStr, std::regex("%M"), minute);
+  newStr = std::regex_replace(newStr, std::regex("%S"), second);
+
+  return newStr;
+}
+
+// -----------------------------------------------------------------------------
 
 }  // namespace util
-

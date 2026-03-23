@@ -11,6 +11,7 @@
 #include <memory>
 #include <string>
 
+#include "eckit/config/Configuration.h"
 #include "oops/base/State.h"
 #include "oops/util/Logger.h"
 #include "oops/util/ObjectCounter.h"
@@ -22,11 +23,6 @@ namespace oops {
 // -----------------------------------------------------------------------------
 /// \brief Nonlinear variable change
 ///
-/// Note: each implementation should typedef `Parameters_` to the name of a subclass
-/// of oops::VariableChangeParametersBase holding its configuration settings and provide a
-/// constructor with the following signature:
-///
-///     VariableChange(const Parameters_ &, const Geometry_);
 template <typename MODEL>
 class VariableChange : public util::Printable,
                        private util::ObjectCounter<VariableChange<MODEL> >  {
@@ -35,11 +31,9 @@ class VariableChange : public util::Printable,
   typedef State<MODEL>                   State_;
 
  public:
-  typedef typename VariableChange_::Parameters_ Parameters_;
-
   static const std::string classname() {return "oops::VariableChange";}
 
-  VariableChange(const Parameters_ &, const Geometry_ &);
+  VariableChange(const eckit::Configuration &, const Geometry_ &);
   virtual ~VariableChange();
   VariableChange(const VariableChange &) = delete;
   VariableChange(VariableChange &&) = default;
@@ -60,12 +54,12 @@ class VariableChange : public util::Printable,
 // -----------------------------------------------------------------------------
 
 template<typename MODEL>
-VariableChange<MODEL>::VariableChange(const Parameters_ & parameters, const Geometry_ & geometry)
+VariableChange<MODEL>::VariableChange(const eckit::Configuration & conf, const Geometry_ & geometry)
   : chvar_()
 {
   Log::trace() << "VariableChange<MODEL>::VariableChange starting" << std::endl;
   util::Timer timer(classname(), "VariableChange");
-  chvar_.reset(new VariableChange_(parameters, geometry.geometry()));
+  chvar_.reset(new VariableChange_(conf, geometry.geometry()));
   Log::trace() << "VariableChange<MODEL>::VariableChange done" << std::endl;
 }
 

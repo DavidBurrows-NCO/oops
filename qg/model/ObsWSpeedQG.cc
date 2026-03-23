@@ -14,10 +14,13 @@
 
 #include "eckit/config/Configuration.h"
 #include "model/GomQG.h"
+#include "model/LocationsQG.h"
 #include "model/ObsBias.h"
 #include "model/ObsSpaceQG.h"
 #include "model/ObsVecQG.h"
 #include "model/QgFortran.h"
+#include "model/QgObsTraitsFwd.h"
+#include "oops/base/Locations.h"
 #include "oops/base/Variables.h"
 #include "oops/util/Logger.h"
 
@@ -36,14 +39,16 @@ ObsWSpeedQG::ObsWSpeedQG(const ObsSpaceQG & odb, const eckit::Configuration & co
 // -----------------------------------------------------------------------------
 
 void ObsWSpeedQG::simulateObs(const GomQG & gom, ObsVecQG & ovec,
-                              const ObsBias & bias) const {
+                              const ObsBias & bias,
+                              const QCFlags_ & qc_flags) const {
   qg_wspeed_equiv_f90(obsdb_.toFortran(), gom.toFortran(), ovec.toFortran(), bias.wspd());
 }
 
 // -----------------------------------------------------------------------------
 
-std::unique_ptr<LocationsQG> ObsWSpeedQG::locations() const {
-  return obsdb_.locations();
+ObsOpBaseQG::Locations_ ObsWSpeedQG::locations() const {
+  typedef oops::SampledLocations<QgObsTraits> SampledLocations_;
+  return Locations_(SampledLocations_(obsdb_.locations()));
 }
 
 // -----------------------------------------------------------------------------

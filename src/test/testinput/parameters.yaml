@@ -26,8 +26,9 @@ full:
       max: 10
     - min: 11
       max: 12
-  variables_parameter: [u, v]
-  channels: 5,6,7 # used by the parameter storing a Variables object
+  obs_variables_parameter: [u, v]
+  channels: 5,6,7 # used by the parameter storing an ObsVariables object
+  variables_parameter: ["air_temperature", "air_pressure"]
   set_int_parameter: 2,4,5,6,8
   any_of_parameter: dog
   opt_any_of_parameter: [1, 2, 3, 4]
@@ -212,6 +213,17 @@ map_parameter_json_style_unquoted_keys:
   duration_or_string_to_duration_map_1: { day: PT14H, night: PT10H }
   float_or_int_to_float_map_2: 3.5
   duration_or_string_to_duration_map_2: PT12H
+map_parameter_empty:
+  # These parameters must be specified in the order the corresponding
+  # Parameter objects are declared in the C++ file; otherwise the
+  # serialization test, which isn't very sophisticated and simply relies
+  # on a string comparison, will fail.
+  int_to_float_map: {}
+  string_to_duration_map: {}
+  float_or_int_to_float_map_1: {}
+  duration_or_string_to_duration_map_1: {}
+  float_or_int_to_float_map_2: {}
+  duration_or_string_to_duration_map_2: {}
 set_int_single_number:
   set_int_parameter: 5
 set_int_range:
@@ -314,6 +326,9 @@ constraints_met:
   float_with_exclusive_min: 6
   float_with_max: 5.5
   float_with_exclusive_max: 5
+  nonempty_vector: [7]
+  vector_with_min_items: [7, 8]
+  vector_with_max_items: [7, 8, 9]
 int_min_constraint_not_met:
   int_with_min: 4 # violates constraint
   int_with_exclusive_min: 6
@@ -323,6 +338,9 @@ int_min_constraint_not_met:
   float_with_exclusive_min: 6
   float_with_max: 5.5
   float_with_exclusive_max: 5
+  nonempty_vector: [7]
+  vector_with_min_items: [7, 8]
+  vector_with_max_items: [7, 8, 9]
 float_min_constraint_not_met:
   float_with_min: 5 # violates constraint
   int_with_min: 5
@@ -332,6 +350,9 @@ float_min_constraint_not_met:
   float_with_exclusive_min: 6
   float_with_max: 5.5
   float_with_exclusive_max: 5
+  nonempty_vector: [7]
+  vector_with_min_items: [7, 8]
+  vector_with_max_items: [7, 8, 9]
 int_exclusive_min_constraint_not_met:
   int_with_exclusive_min: 5 # violates constraint
   int_with_min: 5
@@ -341,6 +362,9 @@ int_exclusive_min_constraint_not_met:
   float_with_exclusive_min: 6
   float_with_max: 5.5
   float_with_exclusive_max: 5
+  nonempty_vector: [7]
+  vector_with_min_items: [7, 8]
+  vector_with_max_items: [7, 8, 9]
 float_exclusive_min_constraint_not_met:
   float_with_exclusive_min: 5.5 # violates constraint
   int_with_min: 5
@@ -350,6 +374,9 @@ float_exclusive_min_constraint_not_met:
   float_with_min: 5.5
   float_with_max: 5.5
   float_with_exclusive_max: 5
+  nonempty_vector: [7]
+  vector_with_min_items: [7, 8]
+  vector_with_max_items: [7, 8, 9]
 int_max_constraint_not_met:
   int_with_max: 6 # violates constraint
   int_with_min: 5
@@ -359,6 +386,9 @@ int_max_constraint_not_met:
   float_with_exclusive_min: 6
   float_with_max: 5.5
   float_with_exclusive_max: 5
+  nonempty_vector: [7]
+  vector_with_min_items: [7, 8]
+  vector_with_max_items: [7, 8, 9]
 float_max_constraint_not_met:
   float_with_max: 6 # violates constraint
   int_with_min: 5
@@ -368,6 +398,9 @@ float_max_constraint_not_met:
   float_with_min: 5.5
   float_with_exclusive_min: 6
   float_with_exclusive_max: 5
+  nonempty_vector: [7]
+  vector_with_min_items: [7, 8]
+  vector_with_max_items: [7, 8, 9]
 int_exclusive_max_constraint_not_met:
   int_with_exclusive_max: 5 # violates constraint
   int_with_min: 5
@@ -377,6 +410,9 @@ int_exclusive_max_constraint_not_met:
   float_with_exclusive_min: 6
   float_with_max: 5.5
   float_with_exclusive_max: 5
+  nonempty_vector: [7]
+  vector_with_min_items: [7, 8]
+  vector_with_max_items: [7, 8, 9]
 float_exclusive_max_constraint_not_met:
   float_with_exclusive_max: 5.5 # violates constraint
   int_with_min: 5
@@ -386,3 +422,42 @@ float_exclusive_max_constraint_not_met:
   float_with_min: 5.5
   float_with_exclusive_min: 6
   float_with_max: 5.5
+  nonempty_vector: [7]
+  vector_with_min_items: [7, 8]
+  vector_with_max_items: [7, 8, 9]
+nonempty_constraint_not_met:
+  nonempty_vector: [] # violates constraint
+  int_with_min: 5
+  int_with_exclusive_min: 6
+  int_with_max: 5
+  int_with_exclusive_max: 4
+  float_with_min: 5.5
+  float_with_exclusive_min: 6
+  float_with_max: 5.5
+  float_with_exclusive_max: 5
+  vector_with_min_items: [7, 8]
+  vector_with_max_items: [7, 8, 9]
+min_items_constraint_not_met:
+  vector_with_min_items: [7] # violates constraint
+  int_with_min: 5
+  int_with_exclusive_min: 6
+  int_with_max: 5
+  int_with_exclusive_max: 4
+  float_with_min: 5.5
+  float_with_exclusive_min: 6
+  float_with_max: 5.5
+  float_with_exclusive_max: 5
+  nonempty_vector: [7]
+  vector_with_max_items: [7, 8, 9]
+max_items_constraint_not_met:
+  vector_with_max_items: [7, 8, 9, 10] # violates constraint
+  int_with_min: 5
+  int_with_exclusive_min: 6
+  int_with_max: 5
+  int_with_exclusive_max: 4
+  float_with_min: 5.5
+  float_with_exclusive_min: 6
+  float_with_max: 5.5
+  float_with_exclusive_max: 5
+  nonempty_vector: [7]
+  vector_with_min_items: [7, 8]

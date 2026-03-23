@@ -1,6 +1,7 @@
 /*
  * (C) Copyright 2009-2016 ECMWF.
  * (C) Copyright 2020 UCAR.
+ * (C) Crown Copyright 2024, the Met Office.
  *
  * This software is licensed under the terms of the Apache Licence Version 2.0
  * which can be obtained at http://www.apache.org/licenses/LICENSE-2.0.
@@ -33,6 +34,7 @@
 #include "oops/runs/Test.h"
 #include "oops/util/DateTime.h"
 #include "oops/util/dot_product.h"
+#include "oops/util/FieldSetHelpers.h"
 #include "oops/util/Logger.h"
 #include "test/TestEnvironment.h"
 
@@ -44,17 +46,19 @@ template <typename MODEL> class IncrementFixture : private boost::noncopyable {
   typedef oops::Geometry<MODEL>       Geometry_;
 
  public:
-  static const Geometry_            & resol()     {return *getInstance().resol_;}
-  static const oops::Variables      & ctlvars()   {return *getInstance().ctlvars_;}
-  static const util::DateTime       & time()      {return *getInstance().time_;}
-  static const double               & tolerance() {return getInstance().tolerance_;}
-  static const int                  & skipAtlas() {return getInstance().skipAtlas_;}
-  static const eckit::Configuration & test()      {return *getInstance().test_;}
+  static const Geometry_            & resol()      {return *getInstance().resol_;}
+  static const Geometry_            & otherResol() {return *getInstance().otherResol_;}
+  static const oops::Variables      & ctlvars()    {return *getInstance().ctlvars_;}
+  static const util::DateTime       & time()       {return *getInstance().time_;}
+  static const double               & tolerance()  {return getInstance().tolerance_;}
+  static const int                  & skipAtlas()  {return getInstance().skipAtlas_;}
+  static const eckit::Configuration & test()       {return *getInstance().test_;}
   static void reset() {
     getInstance().time_.reset();
     getInstance().ctlvars_.reset();
     getInstance().test_.reset();
     getInstance().resol_.reset();
+    getInstance().otherResol_.reset();
   }
 
  private:
@@ -67,6 +71,12 @@ template <typename MODEL> class IncrementFixture : private boost::noncopyable {
 //  Setup a geometry
     const eckit::LocalConfiguration resolConfig(TestEnvironment::config(), "geometry");
     resol_.reset(new Geometry_(resolConfig, oops::mpi::world()));
+
+    if (TestEnvironment::config().has("other geometry")) {
+      const eckit::LocalConfiguration otherResolConfig(TestEnvironment::config(), "other geometry");
+      otherResol_.reset(new Geometry_(otherResolConfig, oops::mpi::world()));
+      // Used to test adjoint resolution change
+    }
 
     ctlvars_.reset(new oops::Variables(TestEnvironment::config(), "inc variables"));
 
@@ -85,6 +95,7 @@ template <typename MODEL> class IncrementFixture : private boost::noncopyable {
   ~IncrementFixture<MODEL>() {}
 
   std::unique_ptr<Geometry_>       resol_;
+  std::unique_ptr<Geometry_>       otherResol_;
   std::unique_ptr<oops::Variables> ctlvars_;
   std::unique_ptr<const eckit::LocalConfiguration> test_;
   double                           tolerance_;
@@ -92,7 +103,6 @@ template <typename MODEL> class IncrementFixture : private boost::noncopyable {
   std::unique_ptr<util::DateTime>  time_;
   std::unique_ptr<bool> skipAccumTest_;
   std::unique_ptr<bool> skipDiffTest_;
-  std::unique_ptr<bool> skipRmsByLevelTest_;
 };
 
 // =============================================================================
@@ -102,7 +112,7 @@ template <typename MODEL> void testIncrementConstructor() {
   typedef oops::Increment<MODEL>    Increment_;
 
   Increment_ dx(Test_::resol(), Test_::ctlvars(), Test_::time());
-  oops::Log::test() << "Printing zero increment: " << dx << std::endl;
+  oops::Log::info() << "Printing zero increment: " << dx << std::endl;
 
   EXPECT(dx.norm() == 0.0);
 }
@@ -115,7 +125,7 @@ template <typename MODEL> void testIncrementCopyConstructor() {
 
   Increment_ dx1(Test_::resol(), Test_::ctlvars(), Test_::time());
   dx1.random();
-  oops::Log::test() << "Printing random increment: " << dx1 << std::endl;
+  oops::Log::info() << "Printing random increment: " << dx1 << std::endl;
 
   EXPECT(dx1.norm() > 0.0);
 
@@ -158,6 +168,91 @@ template <typename MODEL> void testIncrementChangeResConstructor() {
 
   // Check they are same. Should be replaced with change res and check they are different
   EXPECT(dx2.norm() == dx1.norm());
+}
+
+// -----------------------------------------------------------------------------
+
+template <typename MODEL> void testIncrementChangeResConstructorAD() {
+  typedef IncrementFixture<MODEL>   Test_;
+  typedef oops::Increment<MODEL>    Increment_;
+
+  // Skip test if no tolerance provided
+  if (!Test_::test().has("tolerance AD resolution change")) {
+    oops::Log::warning() << "Skipping Increment AD resolution change test";
+    return;
+  }
+
+  Increment_ dx(Test_::resol(), Test_::ctlvars(), Test_::time());
+  dx.random();
+  EXPECT(dx.norm() > 0.0);
+  Increment_ dxOther(Test_::otherResol(), dx);
+  EXPECT(dxOther.norm() > 0.0);
+
+  Increment_ dy(Test_::otherResol(), Test_::ctlvars(), Test_::time());
+  dy.random();
+  EXPECT(dy.norm() > 0);
+  Increment_ dyOther(Test_::resol(), dy, true);
+  EXPECT(dyOther.norm() > 0.0);
+
+  EXPECT(dx.norm() != dy.norm());
+  const double dot1 = dot_product(dx, dyOther);
+  const double dot2 = dot_product(dxOther, dy);
+  EXPECT(oops::is_close(dot1, dot2, Test_::test().getDouble("tolerance AD resolution change")));
+}
+
+// -----------------------------------------------------------------------------
+
+template <typename MODEL> void testIncrementAtlasInterface() {
+  typedef IncrementFixture<MODEL>   Test_;
+  typedef oops::Increment<MODEL>    Increment_;
+
+  const bool testAtlas = TestEnvironment::config().getBool("test atlas interface", true);
+  if (!testAtlas) { return; }
+
+  const oops::Geometry<MODEL> & geom = Test_::resol();
+  const oops::Variables & vars = Test_::ctlvars();
+
+  Increment_ dx(geom, vars, Test_::time());
+  dx.random();
+
+  atlas::FieldSet fset{};
+  dx.toFieldSet(fset);
+
+  // Check Fields in FieldSet
+  const int nvars = vars.size();
+  EXPECT(fset.size() == nvars);
+  for (int v = 0; v < nvars; ++v) {
+    const atlas::Field & f = fset[v];
+    EXPECT(f.valid());
+    EXPECT(f.functionspace() == geom.functionSpace());
+    EXPECT(f.rank() == 2);
+    EXPECT(f.shape(0) == geom.functionSpace().lonlat().shape(0));
+    EXPECT(f.datatype() == atlas::array::DataType::create<double>());
+  }
+
+
+  // Now set FieldSet halos to zero, then check going from FieldSet to model to FieldSet gives
+  // back identically the same data. This checks the owned data passes correctly through the
+  // system, and checks the halos are passed or reset correctly in the relevant context.
+  // We use the "ghost" field (not "owned"), because we only want to zero data that would
+  // live on another MPI task.
+  auto ghost = atlas::array::make_view<int, 1>(geom.functionSpace().ghost());
+  for (int var = 0; var < nvars; ++var) {
+    auto view = atlas::array::make_view<double, 2>(fset[var]);
+    for (atlas::idx_t jnode = 0; jnode < view.shape(0); ++jnode) {
+      if (ghost(jnode) == 1) {
+        for (atlas::idx_t jlev = 0; jlev < view.shape(1); ++jlev) {
+          view(jnode, jlev) = 0.0;
+        }
+      }
+    }
+  }
+  dx.zero();
+  dx.fromFieldSet(fset);
+  atlas::FieldSet fset2{};
+  dx.toFieldSet(fset2);
+
+  EXPECT(util::compareFieldSets(geom.getComm(), fset, fset2));
 }
 
 // -----------------------------------------------------------------------------
@@ -250,6 +345,30 @@ template <typename MODEL> void testIncrementZero() {
 
 // -----------------------------------------------------------------------------
 
+template <typename MODEL> void testIncrementDirac() {
+  typedef IncrementFixture<MODEL>   Test_;
+  typedef oops::Increment<MODEL>    Increment_;
+
+// Option to skip test
+  bool skipTest = Test_::test().getBool("skip dirac test", false);
+  if (skipTest) {
+    oops::Log::warning() << "Skipping Increment.dirac test";
+    return;
+  }
+
+  Increment_ dx(Test_::resol(), Test_::ctlvars(), Test_::time());
+
+// test dirac
+  dx.dirac(Test_::test().getSubConfiguration("dirac"));
+  Increment_ dx2_minus_dx(dx);
+  dx2_minus_dx.schur_product_with(dx);
+  dx2_minus_dx -= dx;
+  EXPECT(dx.norm() > 0.0);
+  EXPECT(dx2_minus_dx.norm() == 0.0);
+}
+
+// -----------------------------------------------------------------------------
+
 template <typename MODEL> void testIncrementAxpy() {
   typedef IncrementFixture<MODEL>   Test_;
   typedef oops::Increment<MODEL>    Increment_;
@@ -319,22 +438,62 @@ template <typename MODEL> void testIncrementAccum() {
 }
 
 // -----------------------------------------------------------------------------
-template <typename MODEL> void testRmsByLevel() {
+template <typename MODEL> void testIncrementRmsByVariableByLevel() {
   typedef IncrementFixture<MODEL>   Test_;
   typedef oops::Increment<MODEL>    Increment_;
 
-  // Option to skip test
-  const bool skipTest = Test_::test().getBool("skip rms by level test", false);
-  if (skipTest) {
-    oops::Log::warning() << "Skipping Increment.rmsByLevel test";
-    return;
-  } else {
-      Increment_ dx1(Test_::resol(), Test_::ctlvars(), Test_::time());
-      dx1.ones();
-      std::vector<double> vec = dx1.rmsByLevel(dx1.variables()[0]);
-      std::vector<double> referenceVec(vec.size(), 1.0);
-      EXPECT(vec == referenceVec);
+  if (Test_::skipAtlas()) return;
+
+  Increment_ dx(Test_::resol(), Test_::ctlvars(), Test_::time());
+  dx.ones();
+  for (const auto & var : dx.variables()) {
+    std::vector<double> local = dx.rmsByVariableByLevel(var, false);
+    std::vector<double> global = dx.rmsByVariableByLevel(var, true);
+    std::vector<double> reference(local.size(), 1.0);
+    EXPECT(local == reference);
+    EXPECT(global == reference);
   }
+}
+
+// -----------------------------------------------------------------------------
+template <typename MODEL> void testIncrementSqrt() {
+  typedef IncrementFixture<MODEL>   Test_;
+  typedef oops::Increment<MODEL>    Increment_;
+
+  // create Increment to test sqrt function error trap catches negative elements
+  Increment_ dx_neg(Test_::resol(), Test_::ctlvars(), Test_::time());
+  dx_neg.ones();
+  dx_neg *= -1;
+
+  EXPECT_THROWS_AS(dx_neg.sqrt(), eckit::Exception);
+
+
+  // create Increment to test sqrt function doesn't throw exception on zero elements
+  Increment_ dx_zero(Test_::resol(), Test_::ctlvars(), Test_::time());
+  dx_zero.zero();
+  dx_zero.sqrt();
+
+  EXPECT(dx_zero.norm() == 0.0);
+
+
+  // create Increment to check the square root function works on positive elements
+  Increment_ dx1(Test_::resol(), Test_::ctlvars(), Test_::time());
+  dx1.ones();
+  dx1 *= 2.0;
+
+  // make a copy of increment to compare against
+  Increment_ dx2(dx1);
+
+  // multiply increment dx1 by 2
+  dx1 *= 2.0;
+  // square root the elements in dx1 to get back to 2
+  dx1.sqrt();
+
+  // if the sqrt function works correctly, the result dx2 - dx1 should be zero
+  // and therefore dx2.norm() should be equal to 0.
+  dx2 -= dx1;
+
+  EXPECT(dx2.norm() == 0.0);
 }
 
 // -----------------------------------------------------------------------------
@@ -415,6 +574,30 @@ template <typename MODEL> void testIncrementDiff() {
 
   // Compare difference with -= operator
   EXPECT(diff1.norm() == diff2.norm());
+
+  // --
+  // Check that the signedness of the operator is correct.
+  // diff = x1 - x2
+  // Therefore, performing diff = 0 - 1, should equal -1.
+  // In the incorrect case where diff = x2 - x1, this will be equal to 1.
+  State_ zero(Test_::resol(), Test_::ctlvars(), Test_::time());
+  zero.zero();
+
+  State_ one(Test_::resol(), Test_::ctlvars(), Test_::time());
+  one.zero();
+  // Need to add `1` to the `one` state.
+  Increment_ dOne(Test_::resol(), Test_::ctlvars(), Test_::time());
+  dOne.ones();
+  one += dOne;
+
+  Increment_ dx(Test_::resol(), Test_::ctlvars(), Test_::time());
+  dx.diff(zero, one);
+
+  // Generic test that the diff operator has the correct sign.
+  // dx should be `-1`, therefore dx += dOne should be 0.
+  dx += dOne;
+  // Therefore, dx.norm() should be equal to 0, if the operator is implemented correctly.
+  EXPECT(dx.norm() <= 1e-14);
 }
 
 // -----------------------------------------------------------------------------
@@ -473,7 +656,7 @@ template <typename MODEL> void testIncrementSchur() {
 template <typename MODEL>
 class Increment : public oops::Test {
  public:
-  Increment() {}
+  using oops::Test::Test;
   virtual ~Increment() {IncrementFixture<MODEL>::reset();}
 
  private:
@@ -490,8 +673,14 @@ class Increment : public oops::Test {
       { testIncrementCopyBoolConstructor<MODEL>(); });
     ts.emplace_back(CASE("interface/Increment/testIncrementChangeResConstructor")
       { testIncrementChangeResConstructor<MODEL>(); });
-    ts.emplace_back(CASE("interface/Increment/rmsByLevel")
-      { testRmsByLevel<MODEL>(); });
+    ts.emplace_back(CASE("interface/Increment/testIncrementChangeResConstructorAD")
+      { testIncrementChangeResConstructorAD<MODEL>(); });
+    ts.emplace_back(CASE("interface/Increment/testIncrementAtlasInterface")
+      { testIncrementAtlasInterface<MODEL>(); });
+    ts.emplace_back(CASE("interface/Increment/rmsByVariableByLevel")
+      { testIncrementRmsByVariableByLevel<MODEL>(); });
+    ts.emplace_back(CASE("interface/Increment/testIncrementSqrt")
+      { testIncrementSqrt<MODEL>(); });
     ts.emplace_back(CASE("interface/Increment/testIncrementTriangle")
       { testIncrementTriangle<MODEL>(); });
     ts.emplace_back(CASE("interface/Increment/testIncrementOpPlusEq")
@@ -506,6 +695,8 @@ class Increment : public oops::Test {
       { testIncrementDiff<MODEL>(); });
     ts.emplace_back(CASE("interface/Increment/testIncrementZero")
       { testIncrementZero<MODEL>(); });
+    ts.emplace_back(CASE("interface/Increment/testIncrementDirac")
+      { testIncrementDirac<MODEL>(); });
     ts.emplace_back(CASE("interface/Increment/testIncrementTime")
       { testIncrementTime<MODEL>(); });
     ts.emplace_back(CASE("interface/Increment/testIncrementSchur")

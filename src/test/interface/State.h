@@ -24,12 +24,14 @@
 #include "eckit/config/LocalConfiguration.h"
 #include "eckit/testing/Test.h"
 #include "oops/base/Geometry.h"
+#include "oops/base/ParameterTraitsVariables.h"
 #include "oops/base/State.h"
 #include "oops/base/Variables.h"
 #include "oops/mpi/mpi.h"
 #include "oops/runs/Test.h"
 #include "oops/util/DateTime.h"
 #include "oops/util/dot_product.h"
+#include "oops/util/FieldSetHelpers.h"
 #include "oops/util/Logger.h"
 #include "oops/util/parameters/IgnoreOtherParameters.h"
 #include "oops/util/parameters/OptionalParameter.h"
@@ -42,41 +44,19 @@ namespace test {
 
 // -----------------------------------------------------------------------------
 
-/// Options used by testStateReadWrite().
-template <typename MODEL>
-class StateWriteReadParameters : public oops::Parameters {
-  OOPS_CONCRETE_PARAMETERS(StateWriteReadParameters, Parameters)
-
- public:
-  typedef oops::State<MODEL>                State_;
-  typedef typename State_::Parameters_      StateParameters_;
-  typedef typename State_::WriteParameters_ StateWriteParameters_;
-
-  /// Options used by the code writing the state to a file.
-  oops::RequiredParameter<StateWriteParameters_> write{"state write", this};
-  /// Options used by the code reading the state back in.
-  oops::RequiredParameter<StateParameters_> read{"state read", this};
-};
-
-// -----------------------------------------------------------------------------
-
 /// Configuration of the state test.
 template <typename MODEL>
 class StateTestParameters : public oops::Parameters {
   OOPS_CONCRETE_PARAMETERS(StateTestParameters, Parameters)
 
  public:
-  typedef oops::State<MODEL>                 State_;
-  typedef StateWriteReadParameters<MODEL>    StateWriteReadParameters_;
-  typedef typename State_::Parameters_       StateParameters_;
-
   /// Relative tolerance of norm comparisons.
   oops::RequiredParameter<double> tolerance{"tolerance", this};
   /// Validity time for states loaded from a file and generated on the fly.
   oops::RequiredParameter<util::DateTime> date{"date", this};
 
   /// Configuration of the state loaded from a file.
-  oops::RequiredParameter<StateParameters_> statefile{"statefile", this};
+  oops::RequiredParameter<eckit::LocalConfiguration> statefile{"statefile", this};
   /// Expected norm of the state loaded from a file.
   oops::RequiredParameter<double> normFile{"norm file", this};
 
@@ -87,7 +67,13 @@ class StateTestParameters : public oops::Parameters {
   /// This option must be present if `state generate` is.
   oops::OptionalParameter<double> normGeneratedState{"norm generated state", this};
 
-  oops::OptionalParameter<StateWriteReadParameters_> writeReadTest{"write then read test", this};
+  oops::OptionalParameter<eckit::LocalConfiguration> writeReadTest{"write then read test", this};
+
+  /// Flag indicating whether to run the test of the variable change State constructor
+  oops::Parameter<bool> testVarConstructor{"test variable change constructor", true, this};
+
+  /// Variables to pass to the variable change State constructor in the test
+  oops::OptionalParameter<oops::Variables> toVariables{"construct to variables", this};
 };
 
 // -----------------------------------------------------------------------------
@@ -98,12 +84,11 @@ class TestParameters : public oops::Parameters {
   OOPS_CONCRETE_PARAMETERS(TestParameters, Parameters)
 
   typedef oops::Geometry<MODEL>           Geometry_;
-  typedef typename Geometry_::Parameters_ GeometryParameters_;
   typedef StateTestParameters<MODEL>      StateTestParameters_;
 
  public:
   oops::RequiredParameter<StateTestParameters_> stateTest{"state test", this};
-  oops::RequiredParameter<GeometryParameters_> geometry{"geometry", this};
+  oops::RequiredParameter<eckit::LocalConfiguration> geometry{"geometry", this};
   // The YAML file may also contain options used by other tests; don't treat them as errors.
   oops::IgnoreOtherParameters ignore{this};
 };
@@ -157,7 +142,7 @@ template <typename MODEL> void testStateConstructors() {
   std::unique_ptr<State_> xx1(new State_(Test_::resol(), Test_::test().statefile));
 
   EXPECT(xx1.get());
-  oops::Log::test() << "Printing State from yaml: " << *xx1 << std::endl;
+  oops::Log::info() << "Printing State from yaml: " << *xx1 << std::endl;
   const double norm1 = xx1->norm();
   EXPECT(norm1 != 0);
   EXPECT(oops::is_close(norm1, norm, tol));
@@ -180,7 +165,7 @@ template <typename MODEL> void testStateConstructors() {
 // Test State(const Geometry_ &, const Variables &, const util::DateTime &) constructor
   oops::Variables vars(xx1->variables());
   State_ xx3(Test_::resol(), vars, vt);
-  oops::Log::test() << "Printing empty State: " << xx3 << std::endl;
+  oops::Log::info() << "Printing empty State: " << xx3 << std::endl;
   EXPECT(xx3.norm() == 0);
   EXPECT(xx3.validTime() == vt);
   EXPECT(xx3.variables() == vars);
@@ -190,6 +175,72 @@ template <typename MODEL> void testStateConstructors() {
   EXPECT(oops::is_close(xx4.norm(), norm, tol));
   EXPECT(xx4.validTime() == vt);
   EXPECT(xx4.variables() == xx1->variables());
+
+// Test State(const Variables &, const State &) constructor (unless told not to)
+  const bool testVarChangeConstructor = Test_::test().testVarConstructor.value();
+  if (testVarChangeConstructor)
+  {
+    EXPECT(Test_::test().toVariables.value() != boost::none);
+    const auto & toVars = Test_::test().toVariables.value().value();
+    EXPECT(toVars.size() > 0);
+    State_ xx5(toVars, *xx1);
+    EXPECT(xx5.norm() > 0.0);
+    EXPECT(xx5.validTime() == vt);
+    EXPECT(xx5.variables() == toVars);
+  }
+}
+
+// -----------------------------------------------------------------------------
+/// \brief tests constructors and print method
+template <typename MODEL> void testStateAtlasInterface() {
+  typedef StateFixture<MODEL>   Test_;
+  typedef oops::State<MODEL>    State_;
+
+  const bool testAtlas = TestEnvironment::config().getBool("test atlas interface", true);
+  if (!testAtlas) { return; }
+
+  const oops::Geometry<MODEL> & geom = Test_::resol();
+
+  State_ xx(geom, Test_::test().statefile);
+  const oops::Variables & vars = xx.variables();
+
+  atlas::FieldSet fset{};
+  xx.toFieldSet(fset);
+
+  // Check Fields in FieldSet
+  const int nvars = vars.size();
+  EXPECT(fset.size() == nvars);
+  for (int v = 0; v < nvars; ++v) {
+    const atlas::Field & f = fset[v];
+    EXPECT(f.valid());
+    EXPECT(f.functionspace() == geom.functionSpace());
+    EXPECT(f.rank() == 2);
+    EXPECT(f.shape(0) == geom.functionSpace().lonlat().shape(0));
+    EXPECT(f.datatype() == atlas::array::DataType::create<double>());
+  }
+
+  // Now set FieldSet halos to zero, then check going from FieldSet to model to FieldSet gives
+  // back identically the same data. This checks the owned data passes correctly through the
+  // system, and checks the halos are passed or reset correctly in the relevant context.
+  // We use the "ghost" field (not "owned"), because we only want to zero data that would
+  // live on another MPI task.
+  auto ghost = atlas::array::make_view<int, 1>(geom.functionSpace().ghost());
+  for (int var = 0; var < nvars; ++var) {
+    auto view = atlas::array::make_view<double, 2>(fset[var]);
+    for (atlas::idx_t jnode = 0; jnode < view.shape(0); ++jnode) {
+      if (ghost(jnode) == 1) {
+        for (atlas::idx_t jlev = 0; jlev < view.shape(1); ++jlev) {
+          view(jnode, jlev) = 0.0;
+        }
+      }
+    }
+  }
+  xx.zero();
+  xx.fromFieldSet(fset);
+  atlas::FieldSet fset2{};
+  xx.toFieldSet(fset2);
+
+  EXPECT(util::compareFieldSets(geom.getComm(), fset, fset2));
 }
 
 // -----------------------------------------------------------------------------
@@ -254,10 +305,6 @@ template <typename MODEL> void testStateAnalyticInitialCondition() {
 
   const double norm = *Test_::test().normGeneratedState.value();
   const double tol = Test_::test().tolerance;
-
-  oops::Log::debug() << "xx.norm(): " << std::fixed << std::setprecision(8) << xx.norm()
-                     << std::endl;
-  oops::Log::debug() << "norm: " << std::fixed << std::setprecision(8) << norm << std::endl;
 
   EXPECT(oops::is_close(xx.norm(), norm, tol));
 }
@@ -411,12 +458,14 @@ template <typename MODEL> void testStateReadWrite() {
   xx.zero();
 
   // Read input file
-  xx.read(Test_::test().statefile);
+  xx.read(Test_::test().statefile.value());
 
   // Check norm has its initial value
   EXPECT(xx.norm() == norm);
 
   if (Test_::test().writeReadTest.value() != boost::none) {
+    const eckit::LocalConfiguration testconf = Test_::test().toConfiguration();
+    const eckit::LocalConfiguration rwconf(testconf, "write then read test");
     // Modify state
     const double mult = 2.0;
     xx.accumul(mult, xx);
@@ -425,10 +474,12 @@ template <typename MODEL> void testStateReadWrite() {
     const double normout = xx.norm();
 
     // Write modified state to output file
-    xx.write(Test_::test().writeReadTest.value()->write);
+    const eckit::LocalConfiguration wconf(rwconf, "state write");
+    xx.write(wconf);
 
     // Read modified state from output file
-    State_ yy(Test_::resol(), Test_::test().writeReadTest.value()->read);
+    const eckit::LocalConfiguration rconf(rwconf, "state read");
+    State_ yy(Test_::resol(), rconf);
 
     // Check modified state norm has its expected value
     EXPECT(oops::is_close(yy.norm(), normout, tol));
@@ -443,7 +494,7 @@ template <typename MODEL> void testStateReadWrite() {
 template <typename MODEL>
 class State : public oops::Test {
  public:
-  State() {}
+  using oops::Test::Test;
   virtual ~State() {StateFixture<MODEL>::reset();}
 
  private:
@@ -454,6 +505,8 @@ class State : public oops::Test {
 
     ts.emplace_back(CASE("interface/State/testStateConstructors")
       { testStateConstructors<MODEL>(); });
+    ts.emplace_back(CASE("interface/State/testStateAtlasInterface")
+      { testStateAtlasInterface<MODEL>(); });
     ts.emplace_back(CASE("interface/State/testStateGeometry")
       { testStateGeometry<MODEL>(); });
     ts.emplace_back(CASE("interface/State/testStateAnalyticInitialCondition")

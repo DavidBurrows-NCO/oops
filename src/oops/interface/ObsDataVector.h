@@ -12,8 +12,8 @@
 #include <ostream>
 #include <string>
 
+#include "oops/base/ObsVariables.h"
 #include "oops/base/ObsVector.h"
-#include "oops/base/Variables.h"
 #include "oops/interface/ObsSpace.h"
 #include "oops/util/Logger.h"
 #include "oops/util/Timer.h"
@@ -25,7 +25,7 @@ namespace oops {
 // -----------------------------------------------------------------------------
 template <typename OBS, typename DATATYPE>
 ObsDataVector<OBS, DATATYPE>::ObsDataVector(const ObsSpace<OBS> & os,
-                                            const Variables & vars, const std::string name)
+                                            const ObsVariables & vars, const std::string name)
   : data_()
 {
   Log::trace() << "ObsDataVector<OBS, DATATYPE>::ObsDataVector starting" << std::endl;
@@ -97,6 +97,22 @@ void ObsDataVector<OBS, DATATYPE>::read(const std::string & name) {
   util::Timer timer(classname(), "read");
   data_->read(name);
   Log::trace() << "ObsDataVector<OBS, DATATYPE>::read done" << std::endl;
+}
+// -----------------------------------------------------------------------------
+template <typename OBS, typename DATATYPE>
+void ObsDataVector<OBS, DATATYPE>::readAppended(const std::string & name) {
+  Log::trace() << "ObsDataVector<OBS, DATATYPE>::readAppended starting " << name << std::endl;
+  util::Timer timer(classname(), "readAppended");
+  data_->readAppended(name);
+  Log::trace() << "ObsDataVector<OBS, DATATYPE>::readAppended done" << std::endl;
+}
+// -----------------------------------------------------------------------------
+template <typename OBS, typename DATATYPE>
+void ObsDataVector<OBS, DATATYPE>::zeroAppended() {
+  Log::trace() << "ObsDataVector<OBS, DATATYPE>::zeroAppended starting " << std::endl;
+  util::Timer timer(classname(), "zeroAppended");
+  data_->zeroAppended();
+  Log::trace() << "ObsDataVector<OBS, DATATYPE>::zeroAppended done" << std::endl;
 }
 // -----------------------------------------------------------------------------
 template <typename OBS, typename DATATYPE>

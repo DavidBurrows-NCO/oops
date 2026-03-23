@@ -30,17 +30,12 @@
 #include "oops/base/Geometry.h"
 #include "oops/base/IdentityMatrix.h"
 #include "oops/base/Increment.h"
-#include "oops/base/ModelSpaceCovarianceParametersBase.h"
-#include "oops/base/State.h"
+#include "oops/base/Increment4D.h"
+#include "oops/base/State4D.h"
 #include "oops/base/Variables.h"
 #include "oops/interface/LinearVariableChange.h"
 #include "oops/util/AssociativeContainers.h"
 #include "oops/util/Logger.h"
-#include "oops/util/parameters/ConfigurationParameter.h"
-#include "oops/util/parameters/HasParameters_.h"
-#include "oops/util/parameters/OptionalParameter.h"
-#include "oops/util/parameters/Parameters.h"
-#include "oops/util/parameters/RequiredPolymorphicParameter.h"
 #include "oops/util/Random.h"
 #include "oops/util/Timer.h"
 
@@ -55,38 +50,24 @@ namespace oops {
 // Should this be one with the ErrorCovariance class in the interface directory? YT
 
 /// Abstract base class for model space error covariances.
-///
-/// Note: subclasses can opt to extract their settings either from a Configuration object or from a
-/// subclass of Parameters.
-///
-/// In the former case, they should provide a constructor taking a const reference to an
-/// eckit::Configuration object. In the latter case, the implementer should first define a subclass
-/// of Parameters holding the settings of the model-space covariance change in question. The latter
-/// should then typedef `Parameters_` to the name of that subclass and provide a constructor taking
-/// a const reference to an instance of that subclass.
 template <typename MODEL>
 class ModelSpaceCovarianceBase {
   typedef Geometry<MODEL>                                       Geometry_;
   typedef GeometryIterator<MODEL>                               GeometryIterator_;
-  typedef State<MODEL>                                          State_;
+  typedef State4D<MODEL>                                        State4D_;
   typedef Increment<MODEL>                                      Increment_;
+  typedef Increment4D<MODEL>                                    Increment4D_;
   typedef LinearVariableChange<MODEL>                           LinearVariableChange_;
 
  public:
-  ModelSpaceCovarianceBase(const Geometry_ &,
-                           const ModelSpaceCovarianceParametersBase<MODEL> &,
-                           const State_ &,
-                           const State_ &);
-  ModelSpaceCovarianceBase(const Geometry_ &,
-                           const eckit::Configuration &,
-                           const State_ &,
-                           const State_ &);
+  ModelSpaceCovarianceBase(const Geometry_ &, const eckit::Configuration &,
+                           const State4D_ &, const State4D_ &);
   virtual ~ModelSpaceCovarianceBase() {}
 
-  void randomize(Increment_ &) const;
-  void multiply(const Increment_ &, Increment_ &) const;
-  void inverseMultiply(const Increment_ &, Increment_ &) const;
-  void getVariance(Increment_ &) const;
+  void randomize(Increment4D_ &) const;
+  void multiply(const Increment4D_ &, Increment4D_ &) const;
+  void inverseMultiply(const Increment4D_ &, Increment4D_ &) const;
+  void getVariance(Increment4D_ &) const;
 
   const std::string covarianceModel() const {return covarianceModel_;}
   size_t randomizationSize() const {return randomizationSize_;}
@@ -95,59 +76,18 @@ class ModelSpaceCovarianceBase {
   std::unique_ptr<Variables> BVars_;
 
  private:
-  virtual void doRandomize(Increment_ &) const = 0;
-  virtual void doMultiply(const Increment_ &, Increment_ &) const = 0;
-  virtual void doInverseMultiply(const Increment_ &, Increment_ &) const = 0;
+  virtual void doRandomize(Increment4D_ &) const = 0;
+  virtual void doMultiply(const Increment4D_ &, Increment4D_ &) const = 0;
+  virtual void doInverseMultiply(const Increment4D_ &, Increment4D_ &) const = 0;
 
   std::string covarianceModel_;
   size_t randomizationSize_;
   bool fullInverse_ = false;
   int fullInverseIterations_;
   double fullInverseAccuracy_;
-  std::unique_ptr<LinearVariableChange_> linVarChg_;
+  std::vector<std::unique_ptr<LinearVariableChange_>> linVarChg_;
   std::unique_ptr<Variables> anaVars_;
   std::string timername_;
-};
-
-// =============================================================================
-
-template <typename MODEL>
-class CovarianceFactory;
-
-// -----------------------------------------------------------------------------
-
-/// \brief A subclass of ModelSpaceCovarianceParametersBase storing the values of all options in a
-/// single Configuration object.
-///
-/// This object can be accessed by calling the value() method of the \p config member variable.
-///
-/// The ConfigurationParameter class does not perform any parameter validation; models using
-/// GenericModelSpaceCovarianceParameters should therefore ideally be refactored, replacing this
-/// class with a dedicated subclass of ModelSpaceCovarianceParametersBase storing each parameter in
-/// a separate (Optional/Required)Parameter object.
-///
-template <typename MODEL>
-class GenericModelSpaceCovarianceParameters : public ModelSpaceCovarianceParametersBase<MODEL> {
-  OOPS_CONCRETE_PARAMETERS(GenericModelSpaceCovarianceParameters,
-                           ModelSpaceCovarianceParametersBase<MODEL>)
- public:
-  ConfigurationParameter config{this};
-};
-
-// -----------------------------------------------------------------------------
-
-/// \brief Contains a polymorphic parameter holding an instance of a subclass of
-/// ModelSpaceCovarianceParametersBase.
-template <typename MODEL>
-class ModelSpaceCovarianceParametersWrapper : public Parameters {
-  OOPS_CONCRETE_PARAMETERS(ModelSpaceCovarianceParametersWrapper, Parameters)
- public:
-  /// After deserialization, holds an instance of a subclass of ModelSpaceCovarianceParametersBase
-  /// controlling the behavior of a covariance model. The type of the subclass is determined by
-  /// the value of the "name" key in the Configuration object from which this object is
-  /// deserialized.
-  RequiredPolymorphicParameter<ModelSpaceCovarianceParametersBase<MODEL>, CovarianceFactory<MODEL>>
-    covarianceParameters{"covariance model", this};
 };
 
 // =============================================================================
@@ -156,52 +96,22 @@ class ModelSpaceCovarianceParametersWrapper : public Parameters {
 template <typename MODEL>
 class CovarianceFactory {
   typedef Geometry<MODEL> Geometry_;
-  typedef State<MODEL>    State_;
+  typedef State4D<MODEL>  State4D_;
 
  public:
-  /// \brief Create and return a new covariance model.
-  ///
-  /// The covariance model is determined by the \c covarianceModel attribute of \p parameters.
-  /// \p parameters must be an instance of the subclass of ModelSpaceCovarianceParametersBase
-  /// associated with that covariance model, otherwise an exception will be thrown.
-  static ModelSpaceCovarianceBase<MODEL> * create(const Geometry_ &,
-                                                  const Variables &,
-                                                  const ModelSpaceCovarianceParametersBase<MODEL> &,
-                                                  const State_ &,
-                                                  const State_ &);
-
-  /// \brief Create and return a new covariance model.
-  ///
-  /// Deprecated overload taking a Configuration instead of a ModelSpaceCovarianceParametersBase.
-  static ModelSpaceCovarianceBase<MODEL> * create(const Geometry_ &,
-                                                  const Variables &,
+  static ModelSpaceCovarianceBase<MODEL> * create(const Geometry_ &, const Variables &,
                                                   const eckit::Configuration &,
-                                                  const State_ &,
-                                                  const State_ &);
-
-  /// \brief Create and return an instance of the subclass of ModelSpaceCovarianceParametersBase
-  /// storing parameters of the specified covariance model.
-  static std::unique_ptr<ModelSpaceCovarianceParametersBase<MODEL>> createParameters(
-      const std::string &covarianceModel);
-
-  /// \brief Return the names of all covariance models that can be created by one of the
-  /// registered makers.
-  static std::vector<std::string> getMakerNames() {
-    return keys(getMakers());
-  }
+                                                  const State4D_ &, const State4D_ &);
 
   virtual ~CovarianceFactory() = default;
 
  protected:
-  /// \brief Register a maker able to create covariance models of type \p name.
-  explicit CovarianceFactory(const std::string &name);
+  explicit CovarianceFactory(const std::string &);
 
  private:
   virtual ModelSpaceCovarianceBase<MODEL> * make(const Geometry_ &, const Variables &,
-                                                 const ModelSpaceCovarianceParametersBase<MODEL> &,
-                                                 const State_ &, const State_ &) = 0;
-
-  virtual std::unique_ptr<ModelSpaceCovarianceParametersBase<MODEL>> makeParameters() const = 0;
+                                                 const eckit::Configuration &,
+                                                 const State4D_ &, const State4D_ &) = 0;
 
   static std::map < std::string, CovarianceFactory<MODEL> * > & getMakers() {
     static std::map < std::string, CovarianceFactory<MODEL> * > makers_;
@@ -213,30 +123,14 @@ class CovarianceFactory {
 
 template<class MODEL, class COVAR>
 class CovarMaker : public CovarianceFactory<MODEL> {
-  /// Defined as T::Parameters_ if COVAR defines a Parameters_ type; otherwise as
-  /// GenericModelSpaceCovarianceParameters<MODEL>.
-  typedef TParameters_IfAvailableElseFallbackType_t<
-    COVAR, GenericModelSpaceCovarianceParameters<MODEL>> Parameters_;
-
   typedef Geometry<MODEL> Geometry_;
-  typedef State<MODEL>    State_;
+  typedef State4D<MODEL>  State4D_;
 
-  ModelSpaceCovarianceBase<MODEL> * make(
-      const Geometry_ & resol,
-      const Variables & vars,
-      const ModelSpaceCovarianceParametersBase<MODEL> & params,
-      const State_ & xb,
-      const State_ & fg) override {
-    const auto &stronglyTypedParams = dynamic_cast<const Parameters_&>(params);
-    return new COVAR(resol, vars,
-                     parametersOrConfiguration<HasParameters_<COVAR>::value>(stronglyTypedParams),
-                     xb, fg);
+  virtual ModelSpaceCovarianceBase<MODEL> * make(const Geometry_ & resol, const Variables & vars,
+                                                 const eckit::Configuration & conf,
+                                                 const State4D_ & xb, const State4D_ & fg) {
+    return new COVAR(resol, vars, conf, xb, fg);
   }
-
-  std::unique_ptr<ModelSpaceCovarianceParametersBase<MODEL>> makeParameters() const override {
-    return boost::make_unique<Parameters_>();
-  }
-
  public:
   explicit CovarMaker(const std::string & name) : CovarianceFactory<MODEL>(name) {}
 };
@@ -246,7 +140,8 @@ class CovarMaker : public CovarianceFactory<MODEL> {
 template <typename MODEL>
 CovarianceFactory<MODEL>::CovarianceFactory(const std::string & name) {
   if (getMakers().find(name) != getMakers().end()) {
-    throw std::runtime_error(name + " already registered in covariance factory.");
+    Log::error() << name << " already registered in covariance factory." << std::endl;
+    ABORT("Element already registered in CovarianceFactory.");
   }
   getMakers()[name] = this;
 }
@@ -254,13 +149,12 @@ CovarianceFactory<MODEL>::CovarianceFactory(const std::string & name) {
 // -----------------------------------------------------------------------------
 
 template <typename MODEL>
-ModelSpaceCovarianceBase<MODEL>* CovarianceFactory<MODEL>::create(
-    const Geometry_ & resol,
-    const Variables & vars,
-    const ModelSpaceCovarianceParametersBase<MODEL> & parameters,
-    const State_ & xb,
-    const State_ & fg) {
-  const std::string id = parameters.covarianceModel.value().value();
+ModelSpaceCovarianceBase<MODEL>* CovarianceFactory<MODEL>::create(const Geometry_ & resol,
+                                                         const Variables & vars,
+                                                         const eckit::Configuration & conf,
+                                                         const State4D_ & xb, const State4D_ & fg)
+{
+  const std::string id = conf.getString("covariance model");
   Log::trace() << "ModelSpaceCovarianceBase type = " << id << std::endl;
   typename std::map<std::string, CovarianceFactory<MODEL>*>::iterator jcov = getMakers().find(id);
   if (jcov == getMakers().end()) {
@@ -270,79 +164,47 @@ ModelSpaceCovarianceBase<MODEL>* CovarianceFactory<MODEL>::create(
          jj = getMakers().begin(); jj != getMakers().end(); ++jj) {
        Log::error() << "A " << jj->first << " B" << std::endl;
     }
-    throw std::runtime_error(id + " does not exist in covariance factory.");
+    ABORT("Element does not exist in CovarianceFactory.");
   }
-  Variables vars_in{vars};
-  if (parameters.variableChange.value() != boost::none) {
-    if (parameters.variableChange.value()->inputVariables.value() != boost::none) {
-        vars_in = *(parameters.variableChange.value()->inputVariables.value());
+  Variables vars_in(vars);
+  if (conf.has("linear variable change")) {
+    const eckit::LocalConfiguration config(conf, "linear variable change");
+    if (config.has("input variables")) {
+      vars_in = Variables(config, "input variables");
     }
   }
-  return (*jcov).second->make(resol, vars_in, parameters, xb, fg);
-}
-
-// -----------------------------------------------------------------------------
-
-template <typename MODEL>
-ModelSpaceCovarianceBase<MODEL>* CovarianceFactory<MODEL>::create(
-    const Geometry_ & resol,
-    const Variables & vars,
-    const eckit::Configuration & conf,
-    const State_ & xb,
-    const State_ & fg) {
-  ModelSpaceCovarianceParametersWrapper<MODEL> parameters;
-  parameters.validateAndDeserialize(conf);
-  return create(resol, vars, parameters.covarianceParameters, xb, fg);
-}
-
-// -----------------------------------------------------------------------------
-
-template <typename MODEL>
-std::unique_ptr<ModelSpaceCovarianceParametersBase<MODEL>>
-  CovarianceFactory<MODEL>::createParameters(
-    const std::string &name) {
-  typename std::map<std::string, CovarianceFactory<MODEL>*>::iterator it =
-      getMakers().find(name);
-  if (it == getMakers().end()) {
-    throw std::runtime_error(name + " does not exist in CovarianceFactory");
-  }
-  return it->second->makeParameters();
+  return (*jcov).second->make(resol, vars_in, conf, xb, fg);
 }
 
 // =============================================================================
 
 template <typename MODEL>
 ModelSpaceCovarianceBase<MODEL>::ModelSpaceCovarianceBase(const Geometry_ & resol,
-                     const ModelSpaceCovarianceParametersBase<MODEL> & parameters,
-                                                          const State_ & xb, const State_ & fg) {
+                                                          const eckit::Configuration & conf,
+                                                          const State4D_ & xb, const State4D_ & fg)
+{
   Log::trace() << "ModelSpaceCovarianceBase<MODEL>::ModelSpaceCovarianceBase starting" << std::endl;
-  const boost::optional<std::string> &covarianceModel = parameters.covarianceModel.value();
-  if (covarianceModel == boost::none) {
-    covarianceModel_ = "none";
-  } else {
-    covarianceModel_ = *covarianceModel;
-  }
+  covarianceModel_ = conf.getString("covariance model", "none");
   timername_ = "oops::Covariance::" + covarianceModel_;
   util::Timer timer(timername_, "Constructor");
-  randomizationSize_ = parameters.randomizationSize;
-  fullInverse_ = parameters.fullInverse;
-  fullInverseIterations_ = parameters.fullInverseIterations;
-  fullInverseAccuracy_ = parameters.fullInverseAccuracy;
-  const boost::optional<typename LinearVariableChange<MODEL>::Parameters_> &variableChangeParms =
-      parameters.variableChange;
-  if (variableChangeParms != boost::none) {
-      linVarChg_.reset(new LinearVariableChange_(resol, *variableChangeParms));
-      const boost::optional<Variables> &inputVars = variableChangeParms->inputVariables;
-      if (inputVars != boost::none) {
-          BVars_.reset(new Variables(*inputVars));
-      }
-      const boost::optional<Variables> &outputVars = variableChangeParms->outputVariables;
-      if (outputVars != boost::none) {
-          anaVars_.reset(new Variables(*outputVars));
-      } else {
-          anaVars_.reset(new Variables());
-      }
-      linVarChg_->changeVarTraj(fg, *anaVars_);
+  randomizationSize_ = conf.getInt("randomization size", 0);
+  fullInverse_ = conf.getBool("full inverse", false);
+  fullInverseIterations_ = conf.getInt("full inverse iterations", 10);
+  fullInverseAccuracy_ = conf.getDouble("full inverse accuracy", 1.0e-3);
+  const eckit::LocalConfiguration cvconf = conf.getSubConfiguration("linear variable change");
+  if (!cvconf.empty()) {
+    if (cvconf.has("input variables")) {
+      BVars_.reset(new Variables(cvconf, "input variables"));
+    }
+    if (cvconf.has("output variables")) {
+      anaVars_.reset(new Variables(cvconf, "output variables"));
+    } else {
+      anaVars_.reset(new Variables());
+    }
+    for (size_t jt = 0; jt < fg.size(); ++jt) {
+      linVarChg_.push_back(std::make_unique<LinearVariableChange_>(resol, cvconf));
+      linVarChg_[jt]->changeVarTraj(fg[jt], *anaVars_);
+    }
   }
   Log::trace() << "ModelSpaceCovarianceBase<MODEL>::ModelSpaceCovarianceBase done" << std::endl;
 }
@@ -350,23 +212,16 @@ ModelSpaceCovarianceBase<MODEL>::ModelSpaceCovarianceBase(const Geometry_ & reso
 // -----------------------------------------------------------------------------
 
 template <typename MODEL>
-ModelSpaceCovarianceBase<MODEL>::ModelSpaceCovarianceBase(const Geometry_ & resol,
-                                                          const eckit::Configuration & conf,
-                                                          const State_ & xb, const State_ & fg)
-  : ModelSpaceCovarianceBase(
-      resol, validateAndDeserialize<GenericModelSpaceCovarianceParameters<MODEL>>(conf), xb, fg)
-{}
-
-// -----------------------------------------------------------------------------
-
-template <typename MODEL>
-void ModelSpaceCovarianceBase<MODEL>::randomize(Increment_ & dx) const {
+void ModelSpaceCovarianceBase<MODEL>::randomize(Increment4D_ & dx) const {
   Log::trace() << "ModelSpaceCovarianceBase<MODEL>::randomize starting" << std::endl;
   util::Timer timer(timername_, "randomize");
   // TODO(notguillaume): Generalize to non-square change of variable
   this->doRandomize(dx);
-  if (linVarChg_) {
-    linVarChg_->changeVarTL(dx, *anaVars_);
+  if (linVarChg_.size() > 0) {
+    ASSERT(linVarChg_.size() == dx.size());
+    for (size_t jt = 0; jt < dx.size(); ++jt) {
+      linVarChg_[jt]->changeVarTL(dx[jt], *anaVars_);
+    }
   }
   Log::trace() << "ModelSpaceCovarianceBase<MODEL>::randomize done" << std::endl;
 }
@@ -374,24 +229,28 @@ void ModelSpaceCovarianceBase<MODEL>::randomize(Increment_ & dx) const {
 // -----------------------------------------------------------------------------
 
 template <typename MODEL>
-void ModelSpaceCovarianceBase<MODEL>::multiply(const Increment_ & dxi,
-                                               Increment_ & dxo) const {
+void ModelSpaceCovarianceBase<MODEL>::multiply(const Increment4D_ & dxi,
+                                               Increment4D_ & dxo) const {
   Log::trace() << "ModelSpaceCovarianceBase<MODEL>::multiply starting" << std::endl;
   util::Timer timer(timername_, "multiply");
-  if (linVarChg_) {
+  if (linVarChg_.size() > 0) {
+    ASSERT(linVarChg_.size() == dxi.size());
     // Copy input increment and apply adjoint variable change (to control variables)
-    Increment_ dxiTemp(dxi);
-    linVarChg_->changeVarAD(dxiTemp, *BVars_);
+    Increment4D_ dxiTemp(dxi);
+    for (size_t jt = 0; jt < dxiTemp.size(); ++jt) {
+      linVarChg_[jt]->changeVarAD(dxiTemp[jt], *BVars_);
+    }
 
     // Create temporary output increment
-    Increment_ dxoTemp(dxiTemp, false);
+    Increment4D_ dxoTemp(dxiTemp, false);
 
     // Apply background error model
     this->doMultiply(dxiTemp, dxoTemp);
 
     // Apply control to analysis/model variable change
-    linVarChg_->changeVarTL(dxoTemp, *anaVars_);
-
+    for (size_t jt = 0; jt < dxoTemp.size(); ++jt) {
+      linVarChg_[jt]->changeVarTL(dxoTemp[jt], *anaVars_);
+    }
     // Copy to output increment
     dxo = dxoTemp;
   } else {
@@ -403,29 +262,34 @@ void ModelSpaceCovarianceBase<MODEL>::multiply(const Increment_ & dxi,
 // -----------------------------------------------------------------------------
 
 template <typename MODEL>
-void ModelSpaceCovarianceBase<MODEL>::inverseMultiply(const Increment_ & dxi,
-                                                      Increment_ & dxo) const {
+void ModelSpaceCovarianceBase<MODEL>::inverseMultiply(const Increment4D_ & dxi,
+                                                      Increment4D_ & dxo) const {
   Log::trace() << "ModelSpaceCovarianceBase<MODEL>::inverseMultiply starting" << std::endl;
   util::Timer timer(timername_, "inverseMultiply");
   if (fullInverse_) {
     // Approximate full inverse using GMRESR
-    IdentityMatrix<Increment_> Id;
+    IdentityMatrix<Increment4D_> Id;
     dxo.zero();
     GMRESR(dxo, dxi, *this, Id, fullInverseIterations_, fullInverseAccuracy_);
   } else {
-    if (linVarChg_) {
+    if (linVarChg_.size() > 0) {
+      ASSERT(linVarChg_.size() == dxi.size());
       // Copy input increment and apply inverse variable change (K^{-1})
-      Increment_ dxiTemp(dxi);
-      linVarChg_->changeVarInverseTL(dxiTemp, *BVars_);
+      Increment4D_ dxiTemp(dxi);
+      for (size_t jt = 0; jt < dxiTemp.size(); ++jt) {
+        linVarChg_[jt]->changeVarInverseTL(dxiTemp[jt], *BVars_);
+      }
 
       // Create temporary output increment
-      Increment_ dxoTemp(dxiTemp, false);
+      Increment4D_ dxoTemp(dxiTemp, false);
 
       // Apply background error model
       this->doInverseMultiply(dxiTemp, dxoTemp);
 
       // Apply adjoint inverse variable change (K^T^{-1})
-      linVarChg_->changeVarInverseAD(dxoTemp, *anaVars_);
+      for (size_t jt = 0; jt < dxoTemp.size(); ++jt) {
+        linVarChg_[jt]->changeVarInverseAD(dxoTemp[jt], *anaVars_);
+      }
 
       // Copy to output increment
       dxo = dxoTemp;
@@ -439,12 +303,12 @@ void ModelSpaceCovarianceBase<MODEL>::inverseMultiply(const Increment_ & dxi,
 // -----------------------------------------------------------------------------
 
 template <typename MODEL>
-void ModelSpaceCovarianceBase<MODEL>::getVariance(Increment_ & variance) const {
+void ModelSpaceCovarianceBase<MODEL>::getVariance(Increment4D_ & variance) const {
   Log::trace() << "ModelSpaceCovarianceBase<MODEL>::getVariance starting" << std::endl;
   util::Timer timer(timername_, "getVariance");
-  Increment_ dx(variance);
-  Increment_ dxsq(variance);
-  Increment_ mean(variance);
+  Increment_ dx(variance[0]);
+  Increment_ dxsq(variance[0]);
+  Increment_ mean(variance[0]);
   mean.zero();
   variance.zero();
   for (size_t ie = 0; ie < randomizationSize_; ++ie) {
@@ -454,7 +318,7 @@ void ModelSpaceCovarianceBase<MODEL>::getVariance(Increment_ & variance) const {
     dxsq.schur_product_with(dx);
     double rk_var = static_cast<double>(ie)/static_cast<double>(ie+1);
     double rk_mean = 1.0/static_cast<double>(ie+1);
-    variance.axpy(rk_var, dxsq, false);
+    variance[0].axpy(rk_var, dxsq, false);
     mean.axpy(rk_mean, dx, false);
   }
   double rk_norm = 1.0/static_cast<double>(randomizationSize_-1);

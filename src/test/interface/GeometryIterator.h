@@ -27,7 +27,6 @@
 #include "oops/mpi/mpi.h"
 #include "oops/runs/Test.h"
 
-#include "test/interface/GeometryFixture.h"
 #include "test/interface/Increment.h"
 #include "test/TestEnvironment.h"
 
@@ -47,7 +46,8 @@ template <typename MODEL> void testBasic() {
   typedef oops::GeometryIterator<MODEL>   GeometryIterator_;
   typedef oops::Geometry<MODEL>           Geometry_;
 
-  Geometry_ geom(GeometryFixture<MODEL>::getParameters(), oops::mpi::world(), oops::mpi::myself());
+  const eckit::LocalConfiguration conf(TestEnvironment::config(), "geometry");
+  Geometry_ geom(conf, oops::mpi::world(), oops::mpi::myself());
 
   GeometryIterator_ iter1 = geom.begin();
   EXPECT(iter1 == geom.begin());
@@ -59,7 +59,7 @@ template <typename MODEL> void testBasic() {
   EXPECT(iter1 != iter2);
 
   // At least test that nothing fails on print
-  oops::Log::test() << "Geometry::begin " << iter1 << std::endl;
+  oops::Log::info() << "Geometry::begin " << iter1 << std::endl;
 }
 
 
@@ -79,27 +79,27 @@ template <typename MODEL> void testGetSetLocal() {
   typedef oops::Increment<MODEL>         Increment_;
   typedef IncrementFixture<MODEL>        Test_;
 
-  Geometry_ geom(GeometryFixture<MODEL>::getParameters(), oops::mpi::world(), oops::mpi::myself());
+  const eckit::LocalConfiguration conf(TestEnvironment::config(), "geometry");
+  Geometry_ geom(conf, oops::mpi::world(), oops::mpi::myself());
 
   // randomize increment dx1
   Increment_ dx1(Test_::resol(), Test_::ctlvars(), Test_::time());
   dx1.random();
   EXPECT(dx1.norm() != 0.0);
-  oops::Log::test() << "Increment dx1 (random): " << dx1 << std::endl;
+  oops::Log::info() << "Increment dx1 (random): " << dx1 << std::endl;
   // zero out increment dx2
   Increment_ dx2(Test_::resol(), Test_::ctlvars(), Test_::time());
   dx2.zero();
   EXPECT(dx2.norm() == 0.0);
-  oops::Log::test() << "Increment dx2 (zero): " << dx2 << std::endl;
+  oops::Log::info() << "Increment dx2 (zero): " << dx2 << std::endl;
 
   for (GeometryIterator_ i = geom.begin(); i != geom.end(); ++i) {
     // get value for i-th gridpoint from dx1
     oops::LocalIncrement gp = dx1.getLocal(i);
-    oops::Log::debug() << *i << gp << std::endl;
     // set this value for i-th gridpoint in dx2
     dx2.setLocal(gp, i);
   }
-  oops::Log::test() << "Increment dx2 after dx2=dx1 (at every point): " << dx2 << std::endl;
+  oops::Log::info() << "Increment dx2 after dx2=dx1 (at every point): " << dx2 << std::endl;
   EXPECT(dx2.norm() != 0.0);
   // compare two increments
   dx2 -= dx1;
@@ -110,8 +110,8 @@ template <typename MODEL> void testGetSetLocal() {
 
 template <typename MODEL> class GeometryIterator : public oops::Test {
  public:
-  GeometryIterator() {}
-  virtual ~GeometryIterator() {}
+  using oops::Test::Test;
+  virtual ~GeometryIterator() {IncrementFixture<MODEL>::reset();}
 
  private:
   std::string testid() const override {return "test::GeometryIterator<" + MODEL::name() + ">";}

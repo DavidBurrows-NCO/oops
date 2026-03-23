@@ -50,6 +50,7 @@ subroutine get_(self,key,ptr)
  type (LISTED_TYPE), pointer   :: ptr
 
  type(node_t), pointer :: next
+ external abor1_ftn
 
  !note that the list starts from self%head%next
  next => self%head
@@ -95,21 +96,6 @@ subroutine remove_(self,key)
  if(associated(next)) deallocate(next)
  key=0
  return
-end subroutine
-
-!> Finalize the linked list, deallocate all nodes
-subroutine finalize_(self)
- class(registry_t), intent(inout) :: self
- type(node_t), pointer :: current
- type(node_t), pointer :: next
-
- !sweep the linked list and deallocate all nodes
- next => self%head
- do while(associated(next))
-  current => next
-  next => next%next
-  deallocate(current)
- enddo
 end subroutine
 
 !> linkedlist generic setup

@@ -11,8 +11,8 @@
 # OOPS
 ################################################################################
 
-cmake_minimum_required( VERSION 3.12 )
-project( oops VERSION 1.4.0 LANGUAGES CXX Fortran )
+cmake_minimum_required( VERSION 3.23 )
+project( oops VERSION 1.10.0 LANGUAGES CXX Fortran )
 
 option(OPENMP "Build oops with OpenMP support" ON)
 
@@ -56,14 +56,21 @@ if(OPENMP)
   find_package( OpenMP REQUIRED COMPONENTS CXX Fortran )
 endif()
 find_package( MPI REQUIRED COMPONENTS C CXX Fortran )
-find_package( NetCDF REQUIRED COMPONENTS Fortran )
+find_package( NetCDF REQUIRED COMPONENTS C Fortran )
+if( NOT NETCDF4_PARALLEL )
+  message( FATAL_ERROR "Missing PARALLEL feature for NetCDF" )
+endif()
 find_package( Boost 1.64.0 REQUIRED )
-find_package( eckit 1.19.0 REQUIRED COMPONENTS MPI )
-find_package( fckit 0.9.5 REQUIRED )
+find_package( eckit 1.24.4 REQUIRED COMPONENTS MPI )
+find_package( fckit 0.11.0 REQUIRED )
 if(OpenMP_FOUND)
-    find_package( atlas 0.30.0 REQUIRED COMPONENTS OMP OMP_Fortran )
+    find_package( atlas 0.35.0 REQUIRED COMPONENTS OMP OMP_Fortran )
 else()
-    find_package( atlas 0.30.0 REQUIRED )
+    find_package( atlas 0.35.0 REQUIRED )
+endif()
+
+if( atlas_VERSION VERSION_GREATER_EQUAL "0.39.0" )
+  find_package( hic REQUIRED )
 endif()
 
 #Optional Dependencies
@@ -86,7 +93,6 @@ include( oops_output_json_schema )
 install(
   FILES
     "cmake/oops_output_json_schema.cmake"
-    "cmake/oops_output_json_schema_x.cmake.in"
   DESTINATION
     "${INSTALL_CMAKE_DIR}"
 )
@@ -94,6 +100,7 @@ install(
 ## Sources
 add_subdirectory( src )
 add_subdirectory( tools )
+add_subdirectory( share )
 
 if( ENABLE_OOPS_DOC )
     add_subdirectory( docs )

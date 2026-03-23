@@ -57,7 +57,7 @@ template <typename OBS> void testBasic() {
     EXPECT(iter1 != iter2);
 
     // At least test that nothing fails on print
-    oops::Log::test() << "ObsSpace::begin " << iter1 << std::endl;
+    oops::Log::info() << "ObsSpace::begin " << iter1 << std::endl;
 
     // loop over all points in iterator, compute number of those points, and compare
     // with reference
@@ -90,7 +90,7 @@ template <typename OBS> void testBasic() {
 template <typename OBS> class ObsIterator : public oops::Test {
   typedef ObsTestsFixture<OBS> Test_;
  public:
-  ObsIterator() = default;
+  using oops::Test::Test;
   virtual ~ObsIterator() = default;
 
  private:

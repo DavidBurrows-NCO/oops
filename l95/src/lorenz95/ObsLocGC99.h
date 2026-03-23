@@ -10,10 +10,11 @@
 
 #include <ostream>
 
-#include "oops/base/ObsLocalizationBase.h"
+#include "oops/util/Printable.h"
 
-#include "lorenz95/L95Traits.h"
-#include "lorenz95/ObsLocParameters.h"
+namespace eckit {
+  class Configuration;
+}
 
 namespace lorenz95 {
 // Forward declarations
@@ -22,15 +23,13 @@ namespace lorenz95 {
   class ObsVec1D;
 
 /// Observation space localization for Lorenz 95 model (Gaspari-Cohn)
-class ObsLocGC99: public oops::ObsLocalizationBase<L95Traits, L95ObsTraits> {
+class ObsLocGC99 : public util::Printable {
  public:
-  typedef ObsLocParameters Parameters_;
-
-  ObsLocGC99(const Parameters_ &, const ObsTable &);
+  ObsLocGC99(const eckit::Configuration &, const ObsTable &);
 
   /// compute localization and update localization values in \p locfactor
   /// (missing value is for obs outside of localization)
-  void computeLocalization(const Iterator &, ObsVec1D & locfactor) const override;
+  void computeLocalization(const Iterator &, ObsVec1D & locfactor) const;
 
  private:
   void print(std::ostream &) const override;

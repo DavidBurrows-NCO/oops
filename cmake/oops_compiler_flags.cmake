@@ -6,6 +6,16 @@
 # granted to it by virtue of its status as an intergovernmental organisation nor
 # does it submit to any jurisdiction.
 
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+set(CMAKE_FORTRAN_STANDARD 08)
+set(CMAKE_FORTRAN_STANDARD_REQUIRED ON)
+set(CMAKE_FORTRAN_EXTENSIONS OFF)
+
 if( NOT CMAKE_BUILD_TYPE MATCHES "Debug" )
   add_definitions( -DNDEBUG )
 endif( )
@@ -42,6 +52,8 @@ endif()
 
 if( CMAKE_CXX_COMPILER_ID MATCHES "GNU" )
   include( compiler_flags_GNU_CXX )
+elseif( CMAKE_CXX_COMPILER_ID MATCHES "IntelLLVM" )
+  include( compiler_flags_Intel_LLVM_CXX )
 elseif( CMAKE_CXX_COMPILER_ID MATCHES "Intel" )
   include( compiler_flags_Intel_CXX )
 elseif( CMAKE_CXX_COMPILER_ID MATCHES "XL" )

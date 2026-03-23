@@ -9,7 +9,6 @@
 module qg_model_interface
 
 use fckit_configuration_module, only: fckit_configuration
-use fckit_log_module, only: fckit_log
 use iso_c_binding
 use qg_fields_mod
 use qg_model_mod
@@ -41,7 +40,10 @@ call qg_model_registry%get(c_key_self,self)
 
 ! Call Fortran
 call qg_model_setup(self,f_conf)
-   
+
+! Release memory
+call f_conf%final()
+
 end subroutine qg_model_setup_c
 ! ------------------------------------------------------------------------------
 !> Delete the QG model

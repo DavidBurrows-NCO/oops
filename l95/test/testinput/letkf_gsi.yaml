@@ -1,5 +1,6 @@
-window begin: 2010-01-01T21:00:00Z
-window length: PT6H
+time window:
+  begin: 2010-01-01T21:00:00Z
+  length: PT6H
 
 geometry:
   resol: 40
@@ -18,15 +19,12 @@ observations:
   - obs error:
       covariance model: diagonal
     obs localizations:
-      - localization method: Gaspari-Cohn
-        lengthscale: .1
+      - lengthscale: .1
     obs space:
       obsdatain:
-        engine:
-          obsfile: Data/truth3d.2010-01-02T00:00:00Z.obt
+        obsfile: Data/truth3d.2010-01-02T00:00:00Z.obt
       obsdataout:
-        engine:
-          obsfile: Data/letkf_gsi.2010-01-02T00:00:00Z.obt
+        obsfile: Data/letkf_gsi.2010-01-02T00:00:00Z.obt
     obs operator: {}
 
 driver:
@@ -38,7 +36,8 @@ driver:
   update obs config with geometry info: false
 
 local ensemble DA:
-  solver: GSI LETKF
+  solver: Deterministic LETKF
+  fortran ETKF: true
   inflation:
     rtps: 0.5
     rtpp: 0.5

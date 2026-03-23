@@ -1,5 +1,6 @@
 /*
  * (C) Copyright 2009-2016 ECMWF.
+ * (C) Crown Copyright 2023, the Met Office.
  *
  * This software is licensed under the terms of the Apache Licence Version 2.0
  * which can be obtained at http://www.apache.org/licenses/LICENSE-2.0.
@@ -45,11 +46,13 @@ int IncrementalAssimilation(ControlVariable<MODEL, OBS> & xx, CostFunction<MODEL
 
 // Setup minimizer
   eckit::LocalConfiguration minConf(config, "minimizer");
-  minConf.set("nouter", static_cast<const int>(nouter));
+  minConf.set("nouter", static_cast<int>(nouter));
   std::unique_ptr<Minimizer_> minim(MinFactory<MODEL, OBS>::create(minConf, J));
 
   for (unsigned jouter = 0; jouter < nouter; ++jouter) {
     iterconfs[jouter].set("iteration", static_cast<int>(jouter));
+    iterconfs[jouter].set("total iterations", static_cast<int>(nouter));
+
 //  Get configuration for current outer iteration
     Log::info() << "IncrementalAssimilation: Configuration for outer iteration "
                 << jouter << ":" << std::endl << iterconfs[jouter] << std::endl;
@@ -62,8 +65,19 @@ int IncrementalAssimilation(ControlVariable<MODEL, OBS> & xx, CostFunction<MODEL
       post.enrollProcessor(new StateInfo<State_>("traj", prtConfig));
     }
 
-//  Setup quadratic problem
-    J.linearize(xx, iterconfs[jouter], post);
+    //  Append any new obs if they are in the config
+    if (iterconfs[jouter].has("continuous da")) {
+      eckit::LocalConfiguration CdaConf(iterconfs[jouter], "continuous da");
+      util::DateTime xxTimePrev(xx.state(0).validTime());
+      J.applyContDaUpdate(xx, CdaConf);
+      if (xx.state(0).validTime() != xxTimePrev) {
+        minim.reset(MinFactory<MODEL, OBS>::create(minConf, J));
+      }
+     }
+
+//  Evaluate cost function and setup quadratic problem
+    iterconfs[jouter].set("linearize", true);
+    J.evaluate(xx, iterconfs[jouter], post);
     util::printRunStats("IncrementalAssimilation linearize " + std::to_string(jouter));
 
 //  Minimization

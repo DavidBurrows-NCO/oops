@@ -1,5 +1,6 @@
 /*
  * (C) Copyright 2009-2016 ECMWF.
+ * (C) Crown Copyright 2023, the Met Office.
  *
  * This software is licensed under the terms of the Apache Licence Version 2.0
  * which can be obtained at http://www.apache.org/licenses/LICENSE-2.0.
@@ -22,6 +23,7 @@
 #include "oops/util/Timer.h"
 
 namespace oops {
+  class ObsVariables;
   class Variables;
 
 // -----------------------------------------------------------------------------
@@ -37,12 +39,10 @@ class ObsAuxControl : public util::Printable,
   typedef typename OBS::ObsAuxControl          ObsAuxControl_;
 
  public:
-  typedef typename ObsAuxControl_::Parameters_ Parameters_;
-
   static const std::string classname() {return "oops::ObsAuxControl";}
 
   /// Constructor for specified ObsSpace \p os and \p params
-  ObsAuxControl(const ObsSpace<OBS> & os, const Parameters_ & params);
+  ObsAuxControl(const ObsSpace<OBS> & os, const eckit::Configuration &);
   /// Creates ObsAuxControl with the same structure as \p other.
   /// Copies \p other if \p copy is true, otherwise creates zero ObsAuxControl
   explicit ObsAuxControl(const ObsAuxControl &, const bool copy = true);
@@ -54,17 +54,20 @@ class ObsAuxControl : public util::Printable,
   /// Accessor
   ObsAuxControl_ & obsauxcontrol() {return *aux_;}
 
+  const eckit::Configuration & config() const {return config_;}
+  const ObsSpace<OBS> & obspace() const {return obspace_;}
+
   /// Read this ObsAuxControl from file
-  void read(const Parameters_ &);
+  void read(const eckit::Configuration &);
   /// Write this ObsAuxControl out to file
-  void write(const Parameters_ &) const;
+  void write(const eckit::Configuration &) const;
   /// Norm (used in tests)
   double norm() const;
 
   /// Return required inputs variables from Model
   const Variables & requiredVars() const;
   /// Return required observations diagnostics
-  const Variables & requiredHdiagnostics() const;
+  const ObsVariables & requiredHdiagnostics() const;
 
   /// Assign operator from other ObsAuxControl \p rhs
   ObsAuxControl & operator=(const ObsAuxControl & rhs);
@@ -72,24 +75,27 @@ class ObsAuxControl : public util::Printable,
  private:
   void print(std::ostream &) const;
   std::unique_ptr<ObsAuxControl_> aux_;
+  const eckit::LocalConfiguration config_;
+  const ObsSpace<OBS> & obspace_;
 };
 
 // =============================================================================
 
 template<typename OBS>
-ObsAuxControl<OBS>::ObsAuxControl(const ObsSpace<OBS> & os,
-                                    const Parameters_ & params) : aux_()
+ObsAuxControl<OBS>::ObsAuxControl(const ObsSpace<OBS> & os, const eckit::Configuration & config)
+  : aux_(), config_(config), obspace_(os)
 {
   Log::trace() << "ObsAuxControl<OBS>::ObsAuxControl starting" << std::endl;
   util::Timer timer(classname(), "ObsAuxControl");
-  aux_.reset(new ObsAuxControl_(os.obsspace(), params));
+  aux_.reset(new ObsAuxControl_(os.obsspace(), config));
   Log::trace() << "ObsAuxControl<OBS>::ObsAuxControl done" << std::endl;
 }
 
 // -----------------------------------------------------------------------------
 
 template<typename OBS>
-ObsAuxControl<OBS>::ObsAuxControl(const ObsAuxControl & other, const bool copy) : aux_()
+ObsAuxControl<OBS>::ObsAuxControl(const ObsAuxControl & other, const bool copy)
+  : aux_(), config_(other.config_), obspace_(other.obspace_)
 {
   Log::trace() << "ObsAuxControl<OBS>::ObsAuxControl copy starting" << std::endl;
   util::Timer timer(classname(), "ObsAuxControl");
@@ -110,20 +116,20 @@ ObsAuxControl<OBS>::~ObsAuxControl() {
 // -----------------------------------------------------------------------------
 
 template<typename OBS>
-void ObsAuxControl<OBS>::read(const Parameters_ & params) {
+void ObsAuxControl<OBS>::read(const eckit::Configuration & config) {
   Log::trace() << "ObsAuxControl<OBS>::read starting" << std::endl;
   util::Timer timer(classname(), "read");
-  aux_->read(params);
+  aux_->read(config);
   Log::trace() << "ObsAuxControl<OBS>::read done" << std::endl;
 }
 
 // -----------------------------------------------------------------------------
 
 template<typename OBS>
-void ObsAuxControl<OBS>::write(const Parameters_ & params) const {
+void ObsAuxControl<OBS>::write(const eckit::Configuration & config) const {
   Log::trace() << "ObsAuxControl<OBS>::write starting" << std::endl;
   util::Timer timer(classname(), "write");
-  aux_->write(params);
+  aux_->write(config);
   Log::trace() << "ObsAuxControl<OBS>::write done" << std::endl;
 }
 
@@ -151,7 +157,7 @@ const Variables & ObsAuxControl<OBS>::requiredVars() const {
 // -----------------------------------------------------------------------------
 
 template<typename OBS>
-const Variables & ObsAuxControl<OBS>::requiredHdiagnostics() const {
+const ObsVariables & ObsAuxControl<OBS>::requiredHdiagnostics() const {
   Log::trace() << "ObsAuxControl<OBS>::requiredHdiagnostics starting" << std::endl;
   util::Timer timer(classname(), "requiredHdiagnostics");
   Log::trace() << "ObsAuxControl<OBS>::requiredHdiagnostics done" << std::endl;

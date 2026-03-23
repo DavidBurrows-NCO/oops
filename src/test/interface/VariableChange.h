@@ -22,7 +22,6 @@
 #include "eckit/testing/Test.h"
 #include "oops/base/Geometry.h"
 #include "oops/base/State.h"
-#include "oops/base/VariableChangeParametersBase.h"
 #include "oops/interface/VariableChange.h"
 #include "oops/mpi/mpi.h"
 #include "oops/runs/Test.h"
@@ -101,9 +100,7 @@ template <typename MODEL> void testVariableChangeInverse() {
       changevar.changeVar(xx, varout);
     } else {
       changevar.changeVar(xx, varout);
-      oops::Log::debug() << "Test output of changeVar: " << xx << std::endl;
       changevar.changeVarInverse(xx, varin);
-      oops::Log::debug() << "Test output of changeVarInverse: " << xx << std::endl;
     }
 
     // Compute norms of the result and reference
@@ -120,21 +117,37 @@ template <typename MODEL> void testVariableChangeInverse() {
 
 // -------------------------------------------------------------------------------------------------
 
-template <typename MODEL> void testVariableChangeParametersValidName() {
-  typedef VariableChangeFixture<MODEL> Test_;
-  typedef oops::VariableChange<MODEL>  VariableChange_;
-  typedef typename VariableChange_::Parameters_ Parameters_;
-  for (const eckit::Configuration &config : Test_::confs()) {
-    Parameters_ parameters;
-    const eckit::LocalConfiguration changeVarConfig(config, "variable change");
-    EXPECT_NO_THROW(parameters.validateAndDeserialize(changeVarConfig));
+template <typename MODEL> void testVariableChange() {
+  typedef VariableChangeFixture<MODEL>   Test_;
+  typedef oops::State<MODEL>             State_;
+  typedef oops::VariableChange<MODEL>    VariableChange_;
+
+  // Loop over all variable changes
+  for (std::size_t jj = 0; jj < Test_::confs().size(); ++jj) {
+    // Construct variable change
+    const eckit::LocalConfiguration changeVarConfig(Test_::confs()[jj], "variable change");
+    VariableChange_ changevar(changeVarConfig, Test_::resol());
+
+    oops::Log::test() << "Testing VariableChange: " << changevar << std::endl;
+
+    // Create state with input variables
+    const eckit::LocalConfiguration initialConfig(Test_::confs()[jj], "state");
+    State_ xx(Test_::resol(), initialConfig);
+    oops::Log::test() << "State before variable change: " << xx << std::endl;
+
+    // Change variables and print output state
+    oops::Variables varout(changeVarConfig, "output variables");
+    oops::Log::test() << "Change of variables to " << varout.variables() << std::endl;
+    changevar.changeVar(xx, varout);
+    oops::Log::test() << "State after variable change: " << xx << std::endl;
   }
 }
 
 // -------------------------------------------------------------------------------------------------
+
 template <typename MODEL> class VariableChange : public oops::Test {
  public:
-  VariableChange() {}
+  using oops::Test::Test;
   virtual ~VariableChange() {VariableChangeFixture<MODEL>::reset();}
  private:
   std::string testid() const override {return "test::VariableChange<" + MODEL::name() + ">";}
@@ -149,8 +162,8 @@ template <typename MODEL> class VariableChange : public oops::Test {
     //
     // ts.emplace_back(CASE("interface/VariableChange/testVariableChangeInverse")
     //   { testVariableChangeInverse<MODEL>(); });
-    ts.emplace_back(CASE("interface/VariableChange/testVariableChangeParametersValidName")
-      { testVariableChangeParametersValidName<MODEL>(); });
+    ts.emplace_back(CASE("interface/VariableChange/testVariableChange")
+      { testVariableChange<MODEL>(); });
   }
 
   void clear() const override {}

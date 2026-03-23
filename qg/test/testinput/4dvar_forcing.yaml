@@ -1,7 +1,8 @@
 cost function:
   cost type: 4D-Weak
-  window begin: 2010-01-01T00:00:00Z
-  window length: P1D
+  time window:
+    begin: 2010-01-01T00:00:00Z
+    length: P1D
   subwindow: PT12H
   tlforcing: on
   analysis variables: [x]
@@ -37,11 +38,9 @@ cost function:
         obs type: Stream
       obs space:
         obsdatain:
-          engine:
-            obsfile: Data/truth.obs4d_24h.nc
+          obsfile: Data/truth.obs4d_24h.nc
         obsdataout:
-          engine:
-            obsfile: Data/4dvar_forcing.obs4d_24h.nc
+          obsfile: Data/4dvar_forcing.obs4d_24h.nc
         obs type: Stream
     - obs error:
         covariance model: diagonal
@@ -49,11 +48,9 @@ cost function:
         obs type: Wind
       obs space:
         obsdatain:
-          engine:
-            obsfile: Data/truth.obs4d_24h.nc
+          obsfile: Data/truth.obs4d_24h.nc
         obsdataout:
-          engine:
-            obsfile: Data/4dvar_forcing.obs4d_24h.nc
+          obsfile: Data/4dvar_forcing.obs4d_24h.nc
         obs type: Wind
     - obs error:
         covariance model: diagonal
@@ -61,11 +58,9 @@ cost function:
         obs type: WSpeed
       obs space:
         obsdatain:
-          engine:
-            obsfile: Data/truth.obs4d_24h.nc
+          obsfile: Data/truth.obs4d_24h.nc
         obsdataout:
-          engine:
-            obsfile: Data/4dvar_forcing.obs4d_24h.nc
+          obsfile: Data/4dvar_forcing.obs4d_24h.nc
         obs type: WSpeed
   constraints:
   - jcdfi:
@@ -77,9 +72,7 @@ variational:
   minimizer:
     algorithm: DRPCG
   iterations:
-  - diagnostics:
-      departures: ombg
-    gradient norm reduction: 1.0e-10
+  - gradient norm reduction: 1.0e-10
     linear model:
       trajectory:
         tstep: PT1H
@@ -104,8 +97,6 @@ variational:
       ny: 20
       depths: [4500.0, 5500.0]
 final:
-  diagnostics:
-    departures: oman
   prints:
     frequency: PT1H
 output:

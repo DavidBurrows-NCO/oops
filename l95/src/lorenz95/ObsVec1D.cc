@@ -1,6 +1,6 @@
 /*
  * (C) Copyright 2009-2016 ECMWF.
- * (C) Copyright 2020-2020 UCAR.
+ * (C) Copyright 2020-2025 UCAR.
  *
  * This software is licensed under the terms of the Apache Licence Version 2.0
  * which can be obtained at http://www.apache.org/licenses/LICENSE-2.0.
@@ -12,7 +12,9 @@
 #include "lorenz95/ObsVec1D.h"
 
 #include <math.h>
+#include <algorithm>
 #include <limits>
+#include <sstream>
 
 #include "eckit/config/Configuration.h"
 #include "eckit/exception/Exceptions.h"
@@ -25,14 +27,14 @@ namespace lorenz95 {
 // -----------------------------------------------------------------------------
 ObsVec1D::ObsVec1D(const ObsTable & ot,
                    const std::string & name)
-  : obsdb_(ot), data_(ot.nobs()), missing_(util::missingValue(missing_))
+  : obsdb_(ot), data_(ot.nobs()), missing_(util::missingValue<double>())
 {
   for (double & val : data_) { val = 0.0; }
   if (!name.empty()) obsdb_.getdb(name, data_);
 }
 // -----------------------------------------------------------------------------
 ObsVec1D::ObsVec1D(const ObsVec1D & other)
-  : obsdb_(other.obsdb_), data_(other.data_.size()), missing_(util::missingValue(missing_))
+  : obsdb_(other.obsdb_), data_(other.data_.size()), missing_(util::missingValue<double>())
 {
   data_ = other.data_;
 }
@@ -162,8 +164,16 @@ void ObsVec1D::mask(const ObsVec1D & mask) {
   }
 }
 // -----------------------------------------------------------------------------
+void ObsVec1D::mask(const ObsData1D<int> & mask) {
+  for (size_t jj = 0; jj < data_.size(); ++jj) {
+    if (mask[jj] > 0) {
+      data_.at(jj) = missing_;
+    }
+  }
+}
+// -----------------------------------------------------------------------------
 ObsVec1D & ObsVec1D::operator=(const ObsData1D<float> & rhs) {
-  const float fmiss = util::missingValue(float());
+  const float fmiss = util::missingValue<float>();
   for (size_t jj = 0; jj < data_.size(); ++jj) {
     if (rhs[jj] == fmiss) {
       data_.at(jj) = missing_;
@@ -178,25 +188,37 @@ void ObsVec1D::save(const std::string & name) const {
   obsdb_.putdb(name, data_);
 }
 // -----------------------------------------------------------------------------
-Eigen::VectorXd ObsVec1D::packEigen(const ObsVec1D & mask) const {
-  Eigen::VectorXd vec(packEigenSize(mask));
-  size_t ii = 0;
-  for (size_t jj = 0; jj < data_.size(); ++jj) {
-    if ((data_[jj] != missing_) && (mask[jj] != missing_)) {
-      vec(ii++) = data_[jj];
-    }
-  }
-  return vec;
+void ObsVec1D::serialize(std::vector<double> & values) const {
+  values.reserve(values.size() + data_.size());
+  values.insert(values.end(), data_.begin(), data_.end());
 }
 // -----------------------------------------------------------------------------
-size_t ObsVec1D::packEigenSize(const ObsVec1D & mask) const {
-  size_t ii = 0;
+void ObsVec1D::deserialize(const std::vector<double> & values, size_t & index) {
+  for (size_t ii = 0; ii < data_.size(); ++ii) {
+    data_[ii] = values[index];
+    ++index;
+  }
+}
+// -----------------------------------------------------------------------------
+void ObsVec1D::maskAndSerialize(const ObsVec1D & mask, std::vector<double> & values) const {
+  values.reserve(values.size() + data_.size());
   for (size_t jj = 0; jj < data_.size(); ++jj) {
     if ((data_[jj] != missing_) && (mask[jj] != missing_)) {
-      ii++;
+      values.push_back(data_[jj]);
     }
   }
-  return ii;
+}
+// -----------------------------------------------------------------------------
+std::vector<size_t> ObsVec1D::maskAndSerialIndices(const ObsVec1D & mask) const {
+  ASSERT(data_.size() == mask.size());
+  std::vector<size_t> indices;
+  indices.reserve(data_.size());
+  for (size_t jj = 0; jj < data_.size(); ++jj) {
+    if ((data_[jj] != missing_) && (mask[jj] != missing_)) {
+      indices.push_back(jj);
+    }
+  }
+  return indices;
 }
 // -----------------------------------------------------------------------------
 void ObsVec1D::read(const std::string & name) {
@@ -223,6 +245,30 @@ void ObsVec1D::print(std::ostream & os) const {
   } else {
     os << "Lorenz 95 : No observations";
   }
+}
+// -----------------------------------------------------------------------------
+std::string ObsVec1D::info(const std::string & prefix) const {
+  std::stringstream ss;
+  this->print(ss);
+  std::string grep = "\n" + prefix;
+  if (!grep.empty() && std::isalnum(grep.back())) grep += ": ";
+  return grep + ss.str();
+}
+// -----------------------------------------------------------------------------
+std::string ObsVec1D::info(const std::string & prefix, const ObsData1D<int> &) const {
+  std::stringstream ss;
+  this->print(ss);
+  std::string grep = "\n" + prefix;
+  if (!grep.empty() && std::isalnum(grep.back())) grep += ": ";
+  return grep + ss.str();
+}
+// -----------------------------------------------------------------------------
+void ObsVec1D::readAppended(const std::string & name) {
+  throw eckit::NotImplemented("ObsVec1D::readAppended() is not implemented.", Here());
+}
+// -----------------------------------------------------------------------------
+void ObsVec1D::zeroAppended() {
+  throw eckit::NotImplemented("ObsVec1D::zeroAppended() is not implemented.", Here());
 }
 // -----------------------------------------------------------------------------
 }  // namespace lorenz95

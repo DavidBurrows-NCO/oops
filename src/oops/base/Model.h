@@ -16,9 +16,9 @@
 #include <boost/noncopyable.hpp>
 
 #include "oops/base/Geometry.h"
+#include "oops/base/ModelBase.h"
 #include "oops/base/PostProcessor.h"
 #include "oops/base/State.h"
-#include "oops/generic/ModelBase.h"
 #include "oops/interface/ModelAuxControl.h"
 #include "oops/util/Duration.h"
 #include "oops/util/Logger.h"
@@ -34,9 +34,9 @@ namespace oops {
 /// \brief Abstract nonlinear forecast model used by high level algorithms and applications.
 ///
 /// Note: to see methods that need to be implemented in a generic forecast model
-/// implementation, see ModelBase class in generic/ModelBase.h. To see methods that need
+/// implementation, see ModelBase class in base/ModelBase.h. To see methods that need
 /// to be implemented in a MODEL-specific forecast model implementation, see
-/// interface::ModelBase class in interface/ModelBase.h.
+/// interface::Model class in interface/Model.h.
 ///
 // -----------------------------------------------------------------------------
 
@@ -52,21 +52,18 @@ class Model : public util::Printable,
  public:
   static const std::string classname() {return "oops::Model";}
 
-  Model(const Geometry_ &, const ModelParametersBase &);
   Model(const Geometry_ &, const eckit::Configuration &);
   explicit Model(std::unique_ptr<ModelBase_>);
   virtual ~Model();
 
   /// \brief Run the forecast from state \p xx for \p len time, with \p post postprocessors
   /// Does not need to be implemented in the models
-  void forecast(State_ & xx, const ModelAux_ &,
-                const util::Duration & len, PostProcessor<State_> & post) const;
+  void forecast(State_ & xx, const ModelAux_ &, const util::Duration & len,
+                PostProcessor<State_> & post) const;
 
   /// \brief Time step for running Model's forecast in oops (frequency with which the
-  /// State will be updated)
+  /// State will be used within oops)
   const util::Duration & timeResolution() const {return model_->timeResolution();}
-  /// \brief Model variables (only used in 4DVar)
-  const oops::Variables & variables() const {return model_->variables();}
 
  private:
   /// \brief Forecast initialization, called before every forecast run
@@ -85,22 +82,13 @@ class Model : public util::Printable,
 // =============================================================================
 
 template<typename MODEL>
-Model<MODEL>::Model(const Geometry_ & resol, const ModelParametersBase & params)
-  : model_()
-{
+Model<MODEL>::Model(const Geometry_ & resol, const eckit::Configuration & conf) : model_() {
   Log::trace() << "Model<MODEL>::Model starting" << std::endl;
   util::Timer timer(classname(), "Model");
-  Log::info() << "Model configuration is:" << params << std::endl;
-  model_.reset(ModelFactory<MODEL>::create(resol, params));
+  Log::info() << "Model configuration is:" << conf << std::endl;
+  model_.reset(ModelFactory<MODEL>::create(resol, conf));
   Log::trace() << "Model<MODEL>::Model done" << std::endl;
 }
-
-// -----------------------------------------------------------------------------
-
-template<typename MODEL>
-Model<MODEL>::Model(const Geometry_ & resol, const eckit::Configuration & conf)
-  : Model(resol, validateAndDeserialize<ModelParametersWrapper<MODEL>>(conf).modelParameters)
-{}
 
 // -----------------------------------------------------------------------------
 
@@ -127,7 +115,7 @@ template<typename MODEL>
 void Model<MODEL>::forecast(State_ & xx, const ModelAux_ & maux,
                             const util::Duration & len,
                             PostProcessor<State_> & post) const {
-  Log::trace() << "Model<MODEL>::forecast starting" << std::endl;
+  Log::trace() << "Model<MODEL>::forecast starting " << xx.validTime() << std::endl;
 
   const util::DateTime end(xx.validTime() + len);
   Log::info() << "Model:forecast: forecast starting: " << xx << std::endl;

@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "oops/base/GetValuePosts.h"
 #include "oops/base/GetValues.h"
 #include "oops/base/Increment.h"
 #include "oops/base/PostBaseTLAD.h"
@@ -21,6 +22,7 @@
 #include "oops/interface/VariableChange.h"
 #include "oops/util/DateTime.h"
 #include "oops/util/Duration.h"
+#include "oops/util/Timer.h"
 
 namespace oops {
 
@@ -32,14 +34,15 @@ class GetValueTLADs : public PostBaseTLAD<MODEL> {
   typedef Increment<MODEL>          Increment_;
   typedef State<MODEL>              State_;
   typedef VariableChange<MODEL>     VariableChange_;
-  typedef typename VariableChange_::Parameters_ VariableChangeParameters_;
   typedef std::shared_ptr<GetValues<MODEL, OBS>> GetValPtr_;
   typedef std::unique_ptr<LinearVariableChange<MODEL>> CVarPtr_;
 
  public:
-  GetValueTLADs(const util::DateTime &, const util::DateTime &);
+  GetValueTLADs(const eckit::Configuration &, const util::DateTime &, const util::DateTime &);
 
   void append(GetValPtr_);
+
+  GetValPtr_ & operator[](const std::size_t ii) {return getvals_[ii];}
 
  private:
 // Methods
@@ -60,12 +63,15 @@ class GetValueTLADs : public PostBaseTLAD<MODEL> {
   Variables linvars_;
   std::vector<GetValPtr_> getvals_;
   std::map<util::DateTime, CVarPtr_> chvartlad_;
+  const eckit::LocalConfiguration cvConf_;
 };
 
 // -----------------------------------------------------------------------------
 template <typename MODEL, typename OBS>
-GetValueTLADs<MODEL, OBS>::GetValueTLADs(const util::DateTime & bgn, const util::DateTime & end)
-  : PostBaseTLAD<MODEL>(bgn, end), geovars_(), linvars_(), getvals_(), chvartlad_()
+GetValueTLADs<MODEL, OBS>::GetValueTLADs(const eckit::Configuration & conf,
+              const util::DateTime & bgn, const util::DateTime & end)
+  : PostBaseTLAD<MODEL>(bgn, end), geovars_(), linvars_(), getvals_(), chvartlad_(),
+    cvConf_(conf.getSubConfiguration("variable change"))
 {
   Log::trace() << "GetValueTLADs::GetValueTLADs" << std::endl;
 }
@@ -78,7 +84,9 @@ void GetValueTLADs<MODEL, OBS>::append(GetValPtr_ getval) {
   linvars_ += getval->linearVariables();
   Log::trace() << "GetValuePosts::append done" << std::endl;
 }
+
 // -----------------------------------------------------------------------------
+
 template <typename MODEL, typename OBS>
 void GetValueTLADs<MODEL, OBS>::doInitializeTraj(const State_ &, const util::DateTime &,
                                                  const util::Duration & tstep) {
@@ -91,17 +99,18 @@ template <typename MODEL, typename OBS>
 void GetValueTLADs<MODEL, OBS>::doProcessingTraj(const State_ & xx) {
   Log::trace() << "GetValueTLADs::doProcessingTraj start" << std::endl;
 
-  eckit::LocalConfiguration chvarconf;
-  VariableChangeParameters_ params;
-  params.validateAndDeserialize(chvarconf);
-  VariableChange_ chvar(params, xx.geometry());
+  VariableChange_ chvar(cvConf_, xx.geometry());
 
   State_ zz(xx);
   chvar.changeVar(zz, geovars_);
 
+  // Optimization: enable any preprocessing of the state, if required by the interpolator
+  // inside GetValues, to be applied once before the loop over obs types:
+  GetValues<MODEL, OBS>::preprocess(zz);
+
   for (GetValPtr_ getval : getvals_) getval->process(zz);
 
-  CVarPtr_ cvtlad(new LinearVariableChange<MODEL>(xx.geometry(), chvarconf));
+  CVarPtr_ cvtlad(new LinearVariableChange<MODEL>(xx.geometry(), cvConf_));
   cvtlad->changeVarTraj(xx, linvars_);
   chvartlad_[xx.validTime()] = std::move(cvtlad);
 
@@ -132,7 +141,12 @@ void GetValueTLADs<MODEL, OBS>::doProcessingTL(const Increment_ & dx) {
   Increment_ dz(dx);
   chvartlad_[now]->changeVarTL(dz, linvars_);
 
+  // Optimization: enable any preprocessing of the increment, if required by the interpolator
+  // inside GetValues, to be applied once before the loop over obs types:
+  GetValues<MODEL, OBS>::preprocess(dz);
+
   for (GetValPtr_ getval : getvals_) getval->processTL(dz);
+
   Log::trace() << "GetValueTLADs::doProcessingTL done" << std::endl;
 }
 // -----------------------------------------------------------------------------
@@ -156,7 +170,6 @@ void GetValueTLADs<MODEL, OBS>::doProcessingAD(Increment_ & dx) {
   Log::trace() << "GetValueTLADs::doProcessingAD start" << std::endl;
   const util::DateTime now = dx.validTime();
   ASSERT(chvartlad_.find(now) != chvartlad_.end());
-
   Increment_ dz(dx.geometry(), linvars_, dx.validTime());
   dz.zero();
 
@@ -164,7 +177,9 @@ void GetValueTLADs<MODEL, OBS>::doProcessingAD(Increment_ & dx) {
     getval->processAD(dz);
   }
 
-  dz.synchronizeFieldsAD();  // includes adjoint of halo update
+  // Optimization: enable any preprocessing of the increment, if required by the interpolator
+  // inside GetValues, to be applied once before the loop over obs types:
+  GetValues<MODEL, OBS>::preprocessAD(dz);
 
   chvartlad_[now]->changeVarAD(dz, dx.variables());
   dx += dz;

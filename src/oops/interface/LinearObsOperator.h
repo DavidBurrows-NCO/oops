@@ -20,6 +20,7 @@
 #include "oops/interface/GeoVaLs.h"
 #include "oops/interface/ObsAuxControl.h"
 #include "oops/interface/ObsAuxIncrement.h"
+#include "oops/interface/ObsDataVector.h"
 #include "oops/interface/ObsSpace.h"
 #include "oops/util/Logger.h"
 #include "oops/util/ObjectCounter.h"
@@ -49,16 +50,14 @@ class LinearObsOperator : public util::Printable,
   typedef ObsAuxIncrement<OBS>     ObsAuxIncrement_;
   typedef ObsSpace<OBS>            ObsSpace_;
   typedef ObsVector<OBS>           ObsVector_;
+  typedef ObsDataVector<OBS, int>  ObsDataInt_;
 
  public:
-  /// A subclass of oops::Parameters holding the configuration settings of the operator.
-  typedef typename LinearObsOper_::Parameters_ Parameters_;
-
   static const std::string classname() {return "oops::LinearObsOperator";}
 
   /// Set up TL and AD of observation operator for the \p obsspace observations, with
   /// parameters defined in \p parameters.
-  LinearObsOperator(const ObsSpace_ & obsspace, const Parameters_ & parameters);
+  LinearObsOperator(const ObsSpace_ & obsspace, const eckit::Configuration &);
   ~LinearObsOperator();
 
   /// Sets up the trajectory for future calls of simulateObsTL or simulateObsAD.
@@ -70,7 +69,8 @@ class LinearObsOperator : public util::Printable,
   /// \param[in]  obsaux   additional obs operator input, used in the minimization
   ///                      in Variational DA, e.g. bias correction coefficients or obs operator
   ///                      parameters.
-  void setTrajectory(const GeoVaLs_ & x0, const ObsAuxControl_ & obsaux);
+  void setTrajectory(const GeoVaLs_ & x0, const ObsAuxControl_ & obsaux,
+                     const ObsDataInt_ & qc_flags);
 
   /// Apply tangent-linear of the observation operator linearized around the trajectory that was
   /// passed to setTrajectory method (which is always called before simulateObsTL).
@@ -78,8 +78,9 @@ class LinearObsOperator : public util::Printable,
   ///                      locations.
   /// \param[out] dy       output of the TL obs operator.
   /// \param[in]  dobsaux: additional input to the TL obs operator, e.g. perturbation to bias
-  ///                      coefficients or obs operator parameters.
-  void simulateObsTL(const GeoVaLs_ & dx, ObsVector_ & dy, const ObsAuxIncrement_ & dobsaux) const;
+  ///                      coefficients or obs operator parameters
+  void simulateObsTL(const GeoVaLs_ & dx, ObsVector_ & dy,
+                     const ObsAuxIncrement_ & dobsaux) const;
   /// Apply adjoint of the observation operator linearized around the trajectory that was
   /// passed to setTrajectory method (which is always called before simulateObsAD).
   /// \param[out] dx       output of the AD obs operator, Increment interpolated to observations
@@ -88,7 +89,6 @@ class LinearObsOperator : public util::Printable,
   /// \param[out] dobsaux  additional output of the AD obs operator, e.g. perturbation to bias
   ///                      coefficients or obs operator parameters.
   void simulateObsAD(GeoVaLs_ & dx, const ObsVector_ & dy, ObsAuxIncrement_ & dobsaux) const;
-
   /// Variables required from the model Increment to compute TL or AD of the obs operator.
   /// These variables will be provided in GeoVaLs passed to simulateObsTL and simulateObsAD.
   /// Note: these Variables may be different from variables returned by ObsOperator::requiredVars(),
@@ -107,12 +107,12 @@ class LinearObsOperator : public util::Printable,
 // -----------------------------------------------------------------------------
 
 template <typename OBS>
-LinearObsOperator<OBS>::LinearObsOperator(const ObsSpace_ & os, const Parameters_ & parameters)
+LinearObsOperator<OBS>::LinearObsOperator(const ObsSpace_ & os, const eckit::Configuration & config)
   : name_("oops::LinearObsOper::"+os.obsname()), oper_()
 {
   Log::trace() << "LinearObsOperator<OBS>::LinearObsOperator starting" << std::endl;
   util::Timer timer(name_, "LinearObsOperator");
-  oper_.reset(new LinearObsOper_(os.obsspace(), parameters));
+  oper_.reset(new LinearObsOper_(os.obsspace(), config));
   Log::trace() << "LinearObsOperator<OBS>::LinearObsOperator done" << std::endl;
 }
 
@@ -129,10 +129,12 @@ LinearObsOperator<OBS>::~LinearObsOperator() {
 // -----------------------------------------------------------------------------
 
 template <typename OBS>
-void LinearObsOperator<OBS>::setTrajectory(const GeoVaLs_ & gvals, const ObsAuxControl_ & aux) {
+void LinearObsOperator<OBS>::setTrajectory(const GeoVaLs_ & gvals, const ObsAuxControl_ & aux,
+                                           const ObsDataInt_ & qc_flags) {
   Log::trace() << "LinearObsOperator<OBS>::setTrajectory starting" << std::endl;
   util::Timer timer(name_, "setTrajectory");
-  oper_->setTrajectory(gvals.geovals(), aux.obsauxcontrol());
+  oper_->setTrajectory(gvals.geovals(), aux.obsauxcontrol(),
+                       qc_flags.obsdatavector());
   Log::trace() << "LinearObsOperator<OBS>::setTrajectory done" << std::endl;
 }
 

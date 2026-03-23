@@ -1,5 +1,6 @@
 /*
  * (C) Copyright 2009-2016 ECMWF.
+ * (C) Copyright 2025 UCAR.
  *
  * This software is licensed under the terms of the Apache Licence Version 2.0
  * which can be obtained at http://www.apache.org/licenses/LICENSE-2.0.
@@ -11,7 +12,6 @@
 #ifndef LORENZ95_OBSVEC1D_H_
 #define LORENZ95_OBSVEC1D_H_
 
-#include <Eigen/Dense>
 #include <ostream>
 #include <string>
 #include <vector>
@@ -45,14 +45,19 @@ class ObsVec1D : public util::Printable,
   ObsVec1D & operator*= (const ObsVec1D &);
   ObsVec1D & operator/= (const ObsVec1D &);
 
-  Eigen::VectorXd packEigen(const ObsVec1D &) const;
-  size_t packEigenSize(const ObsVec1D &) const;
+  void serialize(std::vector<double> &) const;
+  void deserialize(const std::vector<double> &, size_t &);
+  void maskAndSerialize(const ObsVec1D &, std::vector<double> &) const;
+  std::vector<size_t> maskAndSerialIndices(const ObsVec1D &) const;
 
   size_t size() const {return data_.size();}
+  size_t serialSize() const {return data_.size();}
   const double & operator[](const std::size_t ii) const {return data_.at(ii);}
   double & operator[](const std::size_t ii) {return data_.at(ii);}
 
   void zero();
+  /// zero values appended form ObsSpace
+  void zeroAppended();
   /// set all values to ones (for tests)
   void ones();
 
@@ -62,6 +67,8 @@ class ObsVec1D : public util::Printable,
   double dot_product_with(const ObsVec1D &) const;
   double rms() const;
   void mask(const ObsVec1D &);
+  void mask(const ObsData1D<int> &);
+  void readAppended(const std::string &);
   ObsVec1D & operator= (const ObsData1D<float> &);
 
   unsigned int nobs() const;
@@ -72,6 +79,9 @@ class ObsVec1D : public util::Printable,
   void read(const std::string &);
 
   const double & missing() const {return missing_;}
+
+  std::string info(const std::string &) const;
+  std::string info(const std::string &, const ObsData1D<int> &) const;
 
  private:
   void print(std::ostream &) const;

@@ -3,16 +3,15 @@ list( APPEND l95_test_input
   testinput/3dvar_4fsoi_dripcg.yaml
   testinput/3dvar_4fsoi_pcg.yaml
   testinput/3dvar_noobs.yaml
+  testinput/3dvar_monitoring.yaml
   testinput/3dvar_qc.yaml
-  testinput/3dvar_qc_filter_ordering_pre.yaml
-  testinput/3dvar_qc_filter_ordering_prepriorpost.yaml
-  testinput/3dvar_qc_filter_ordering_prior.yaml
-  testinput/3dvar_qc_filter_ordering_post.yaml
   testinput/3dvar_qc_obserr.yaml
-  testinput/3dvar_qc_iterations.yaml
   testinput/3dfgat.yaml
+  testinput/4dfgat.yaml
   testinput/4densvar.yaml
+  testinput/4densvar_seq.yaml
   testinput/4densvar_hybrid.yaml
+  testinput/4densvar_static_crosstime.yaml
   testinput/4dforcing.yaml
   testinput/4dsaddlepoint.yaml
   testinput/4dvar_alpha.yaml
@@ -40,6 +39,7 @@ list( APPEND l95_test_input
   testinput/addincrement.yaml
   testinput/addincrement_scaled.yaml
   testinput/adjointforecast.yaml
+  testinput/departuresensemble.yaml
   testinput/diffstates.yaml
   testinput/eda_3dfgat_1.yaml
   testinput/eda_3dfgat_2.yaml
@@ -54,6 +54,11 @@ list( APPEND l95_test_input
   testinput/eda_3dvar_block_1.yaml
   testinput/eda_3dvar_block_2.yaml
   testinput/eda_3dvar_block.yaml
+  testinput/eda_3dvar_pff_1.yaml
+  testinput/eda_3dvar_pff_2.yaml
+  testinput/eda_3dvar_pff_3.yaml
+  testinput/eda_3dvar_pff_4.yaml
+  testinput/eda_3dvar_pff.yaml
   testinput/eda_3dvar_zeromeanpert_1.yaml
   testinput/eda_3dvar_zeromeanpert_2.yaml
   testinput/eda_3dvar_zeromeanpert_3.yaml
@@ -67,7 +72,6 @@ list( APPEND l95_test_input
   testinput/enshofx_3.yaml
   testinput/enshofx_4.yaml
   testinput/enshofx.yaml
-  testinput/ensvariance.yaml
   testinput/errorcovariance.yaml
   testinput/forecast.yaml
   testinput/forecast_pseudomodel.yaml
@@ -79,7 +83,13 @@ list( APPEND l95_test_input
   testinput/geometry_iterator.yaml
   testinput/geovals.yaml
   testinput/getkf.yaml
+  testinput/getkf_cpp.yaml
+  testinput/getkf_linearobserver.yaml
+  testinput/getkf_perturbed_linearobserver.yaml
+  testinput/getkf_perturbed_linearobserver_crossvalid.yaml
+  testinput/getkf_perturbed_unpert_member.yaml
   testinput/getkf_offline_hofx.yaml
+  testinput/getkf_offline_hofx_one_member.yaml
   testinput/getvalues.yaml
   testinput/hofx.yaml
   testinput/hofx_tinterp.yaml
@@ -89,10 +99,15 @@ list( APPEND l95_test_input
   testinput/increment.yaml
   testinput/letkf_gsi.yaml
   testinput/letkf.yaml
+  testinput/letkf_svd.yaml
+  testinput/letkf_linearobserver.yaml
+  testinput/letkf_linearobserver_crossvalid.yaml
+  testinput/letkf_perturbed_linearobserver.yaml
+  testinput/letkf_perturbed_linearobserver_crossvalid.yaml
+  testinput/letkf_perturbed_unpert_member.yaml
   testinput/letkf_noobs.yaml
   testinput/letkf_qc.yaml
   testinput/linearmodel.yaml
-  testinput/linearmodelfactory.yaml
   testinput/linobsoperator.yaml
   testinput/localization.yaml
   testinput/makeobs3d.yaml
@@ -137,9 +152,11 @@ list( APPEND l95_test_data
   truth.an.2010-01-01T00:00:00Z.l95
   truth.fc.2010-01-01T00:00:00Z.PT3H.l95
   truth.2010-01-02T00:00:00Z.obt
+  truth_static_crosstime.2010-01-01T09:00:00Z.obt
   simplifiedl95.fc.l95
   simplifiedl95.truth.obt
   noobs.obt
+  zero.an.2010-01-02T00:00:00Z.l95
 )
 
 list( APPEND l95_testoutput
@@ -147,16 +164,14 @@ list( APPEND l95_testoutput
   testoutput/3dvar_4fsoi_dripcg.test
   testoutput/3dvar_4fsoi_pcg.test
   testoutput/3dvar_noobs.test
+  testoutput/3dvar_monitoring.test
   testoutput/3dvar_qc.test
-  testoutput/3dvar_qc_filter_ordering_pre.test
-  testoutput/3dvar_qc_filter_ordering_prepriorpost.test
-  testoutput/3dvar_qc_filter_ordering_prior.test
-  testoutput/3dvar_qc_filter_ordering_post.test
   testoutput/3dvar_qc_obserr.test
-  testoutput/3dvar_qc_iterations.test
   testoutput/3dfgat.test
+  testoutput/4dfgat.test
   testoutput/4densvar.test
   testoutput/4densvar_hybrid.test
+  testoutput/4densvar_static_crosstime.test
   testoutput/4dforcing.test
   testoutput/4dsaddlepoint.test
   testoutput/4dvar_alpha.test
@@ -188,11 +203,11 @@ list( APPEND l95_testoutput
   testoutput/eda_3dfgat.test
   testoutput/eda_3dvar.test
   testoutput/eda_3dvar_block.test
+  testoutput/eda_3dvar_pff.test
   testoutput/eda_3dvar_zeromeanpert.test
   testoutput/eda_3dvar_zeromeanpert_compare.test
   testoutput/eda_4dvar.test
   testoutput/enshofx.test
-  testoutput/ensvariance.test
   testoutput/forecast.test
   testoutput/forecast_pseudomodel.test
   testoutput/forecast_identitymodel.test
@@ -200,12 +215,20 @@ list( APPEND l95_testoutput
   testoutput/fsoi_3dvar_pcg.test
   testoutput/genenspert.test
   testoutput/getkf.test
+  testoutput/getkf_perturbed_linearobserver.test
+  testoutput/getkf_perturbed_linearobserver_crossvalid.test
+  testoutput/getkf_perturbed_unpert4.test
   testoutput/getkf_offline_hofx.test
+  testoutput/getkf_offline_hofx_one_member.test
   testoutput/hofx.test
   testoutput/hofx_tinterp.test
   testoutput/hofx3d.test
   testoutput/hofx3d_for_getkf.test
   testoutput/letkf.test
+  testoutput/letkf_linearobserver_crossvalid.test
+  testoutput/letkf_perturbed_linearobserver.test
+  testoutput/letkf_perturbed_linearobserver_crossvalid.test
+  testoutput/letkf_perturbed_unpert4.test
   testoutput/letkf_noobs.test
   testoutput/letkf_qc.test
   testoutput/letkf_gsi.test
@@ -281,6 +304,11 @@ ecbuild_add_test( TARGET test_l95_makeobs4d
 #####################################################################
 # interface tests
 #####################################################################
+ecbuild_add_test( TARGET test_l95_departuresensemble
+                 SOURCES executables/TestDeparturesEnsemble.cc
+                 ARGS "testinput/departuresensemble.yaml"
+                  LIBS lorenz95
+                  TEST_DEPENDS test_l95_truth )
 
 ecbuild_add_test( TARGET test_l95_geometry
                   SOURCES executables/TestGeometry.cc
@@ -460,7 +488,8 @@ ecbuild_add_test( TARGET test_l95_forecast
 
 ecbuild_add_test( TARGET test_l95_forecast_pseudomodel
                   COMMAND l95_forecast.x
-                  ARGS testinput/forecast_pseudomodel.yaml )
+                  ARGS testinput/forecast_pseudomodel.yaml
+                  TEST_DEPENDS test_l95_forecast )
 
 ecbuild_add_test( TARGET test_l95_forecast_identitymodel
                   COMMAND l95_forecast.x
@@ -524,11 +553,6 @@ ecbuild_add_test( TARGET test_l95_sqrtvertloc
                   COMMAND l95_sqrtofvertloc.x
                   ARGS testinput/sqrtvertloc.yaml )
 
-ecbuild_add_test( TARGET test_l95_ensvariance
-                  COMMAND l95_ens_variance.x
-                  ARGS testinput/ensvariance.yaml
-                  TEST_DEPENDS test_l95_genenspert )
-
 #####################################################################
 # 3d variational tests
 #####################################################################
@@ -543,29 +567,14 @@ ecbuild_add_test( TARGET test_l95_3dvar_noobs
                   ARGS testinput/3dvar_noobs.yaml
                   TEST_DEPENDS test_l95_forecast test_l95_makeobs3d )
 
+ecbuild_add_test( TARGET test_l95_3dvar_monitoring
+                  COMMAND l95_4dvar.x
+                  ARGS testinput/3dvar_monitoring.yaml
+                  TEST_DEPENDS test_l95_forecast test_l95_makeobs3d )
+
 ecbuild_add_test( TARGET test_l95_3dvar_qc
                   COMMAND l95_4dvar.x
                   ARGS testinput/3dvar_qc.yaml
-                  TEST_DEPENDS test_l95_forecast test_l95_makeobs3d )
-
-ecbuild_add_test( TARGET test_l95_3dvar_qc_filter_ordering_pre
-                  COMMAND l95_4dvar.x
-                  ARGS testinput/3dvar_qc_filter_ordering_pre.yaml
-                  TEST_DEPENDS test_l95_forecast test_l95_makeobs3d )
-
-ecbuild_add_test( TARGET test_l95_3dvar_qc_filter_ordering_prepriorpost
-                  COMMAND l95_4dvar.x
-                  ARGS testinput/3dvar_qc_filter_ordering_prepriorpost.yaml
-                  TEST_DEPENDS test_l95_forecast test_l95_makeobs3d )
-
-ecbuild_add_test( TARGET test_l95_3dvar_qc_filter_ordering_prior
-                  COMMAND l95_4dvar.x
-                  ARGS testinput/3dvar_qc_filter_ordering_prior.yaml
-                  TEST_DEPENDS test_l95_forecast test_l95_makeobs3d )
-
-ecbuild_add_test( TARGET test_l95_3dvar_qc_filter_ordering_post
-                  COMMAND l95_4dvar.x
-                  ARGS testinput/3dvar_qc_filter_ordering_post.yaml
                   TEST_DEPENDS test_l95_forecast test_l95_makeobs3d )
 
 ecbuild_add_test( TARGET test_l95_3dvar_qc_obserr
@@ -573,14 +582,14 @@ ecbuild_add_test( TARGET test_l95_3dvar_qc_obserr
                   ARGS testinput/3dvar_qc_obserr.yaml
                   TEST_DEPENDS test_l95_forecast test_l95_makeobs3d )
 
-ecbuild_add_test( TARGET test_l95_3dvar_qc_iterations
-                  COMMAND l95_4dvar.x
-                  ARGS testinput/3dvar_qc_iterations.yaml
-                  TEST_DEPENDS test_l95_forecast test_l95_makeobs3d )
-
 ecbuild_add_test( TARGET test_l95_3dfgat
                   COMMAND l95_4dvar.x
                   ARGS testinput/3dfgat.yaml
+                  TEST_DEPENDS test_l95_forecast test_l95_makeobs3d )
+
+ecbuild_add_test( TARGET test_l95_4dfgat
+                  COMMAND l95_4dvar.x
+                  ARGS testinput/4dfgat.yaml
                   TEST_DEPENDS test_l95_forecast test_l95_makeobs3d )
 
 
@@ -680,6 +689,7 @@ ecbuild_add_test( TARGET test_l95_4dvar_drplzero
 
 #ecbuild_add_test( TARGET test_l95_4dforcing
 #                  COMMAND l95_4dvar.x
+#                  MPI 2
 #                  ARGS testinput/4dforcing.yaml
 #                  TEST_DEPENDS test_l95_forecast test_l95_makeobs4d )
 
@@ -715,10 +725,21 @@ ecbuild_add_test( TARGET test_l95_4densvar
                   ARGS testinput/4densvar.yaml
                   TEST_DEPENDS test_l95_forecast test_l95_makeobs4d12h test_l95_genenspert )
 
+ecbuild_add_test( TARGET test_l95_4densvar_seq
+                  COMMAND l95_4dvar.x
+                  ARGS testinput/4densvar_seq.yaml
+                  TEST_DEPENDS test_l95_forecast test_l95_makeobs4d12h test_l95_genenspert )
+
 ecbuild_add_test( TARGET test_l95_4densvar_hybrid
                   COMMAND l95_4dvar.x
                   MPI 9
                   ARGS testinput/4densvar_hybrid.yaml
+                  TEST_DEPENDS test_l95_forecast test_l95_makeobs4d test_l95_genenspert )
+
+ecbuild_add_test( TARGET test_l95_4densvar_static_crosstime
+                  COMMAND l95_4dvar.x
+                  MPI 9
+                  ARGS testinput/4densvar_static_crosstime.yaml
                   TEST_DEPENDS test_l95_forecast test_l95_makeobs4d test_l95_genenspert )
 
 #####################################################################
@@ -750,6 +771,12 @@ ecbuild_add_test( TARGET test_l95_eda_3dvar_block
                   MPI 2
                   COMMAND l95_eda.x
                   ARGS testinput/eda_3dvar_block.yaml
+                  TEST_DEPENDS test_l95_genenspert test_l95_makeobs3d )
+
+ecbuild_add_test( TARGET test_l95_eda_3dvar_pff
+                  MPI 4
+                  COMMAND l95_eda.x
+                  ARGS testinput/eda_3dvar_pff.yaml
                   TEST_DEPENDS test_l95_genenspert test_l95_makeobs3d )
 
 ecbuild_add_test( TARGET test_l95_eda_3dvar_zeromeanpert
@@ -810,12 +837,18 @@ ecbuild_add_test( TARGET test_l95_addincrement_scaled
 
 
 #####################################################################
-# LETKF tests
+# ETKF tests
 #####################################################################
 
 ecbuild_add_test( TARGET test_l95_letkf
                   COMMAND l95_letkf.x
                   ARGS testinput/letkf.yaml
+                  OMP 2
+                  TEST_DEPENDS test_l95_makeobs3d test_l95_genenspert )
+
+ecbuild_add_test( TARGET test_l95_letkf_svd
+                  COMMAND l95_letkf.x
+                  ARGS testinput/letkf_svd.yaml
                   OMP 2
                   TEST_DEPENDS test_l95_makeobs3d test_l95_genenspert )
 
@@ -839,30 +872,70 @@ ecbuild_add_test( TARGET test_l95_getkf
                   ARGS testinput/getkf.yaml
                   TEST_DEPENDS test_l95_makeobs3d test_l95_genenspert )
 
+ecbuild_add_test( TARGET test_l95_getkf_cpp
+                  COMMAND l95_letkf.x
+                  ARGS testinput/getkf_cpp.yaml
+                  TEST_DEPENDS test_l95_makeobs3d test_l95_genenspert )
+
+ecbuild_add_test( TARGET test_l95_getkf_linearobserver
+                  COMMAND l95_letkf.x
+                  ARGS testinput/getkf_linearobserver.yaml
+                  TEST_DEPENDS test_l95_makeobs3d test_l95_genenspert )
+
+ecbuild_add_test( TARGET test_l95_getkf_perturbed_linearobserver
+                  COMMAND l95_letkf.x
+                  ARGS testinput/getkf_perturbed_linearobserver.yaml
+                  TEST_DEPENDS test_l95_makeobs3d test_l95_genenspert )
+
+ecbuild_add_test( TARGET test_l95_getkf_perturbed_linearobserver_crossvalid
+                  COMMAND l95_letkf.x
+                  ARGS testinput/getkf_perturbed_linearobserver_crossvalid.yaml
+                  TEST_DEPENDS test_l95_makeobs3d test_l95_genenspert )
+
+ecbuild_add_test( TARGET test_l95_getkf_perturbed_unpert_member
+                  COMMAND l95_letkf.x
+                  ARGS testinput/getkf_perturbed_unpert_member.yaml
+                  TEST_DEPENDS test_l95_makeobs3d test_l95_genenspert )
+
 ecbuild_add_test( TARGET test_l95_hofx3d_for_getkf
                   COMMAND l95_letkf.x
                   ARGS testinput/hofx3d_for_getkf.yaml
                   TEST_DEPENDS test_l95_letkf )
+
+ecbuild_add_test( TARGET test_l95_letkf_linearobserver
+                  COMMAND l95_letkf.x
+                  ARGS testinput/letkf_linearobserver.yaml
+                  TEST_DEPENDS test_l95_makeobs3d test_l95_genenspert )
+
+ecbuild_add_test( TARGET test_l95_letkf_linearobserver_crossvalid
+                  COMMAND l95_letkf.x
+                  ARGS testinput/letkf_linearobserver_crossvalid.yaml
+                  TEST_DEPENDS test_l95_makeobs3d test_l95_genenspert )
+
+ecbuild_add_test( TARGET test_l95_letkf_perturbed_linearobserver
+                  COMMAND l95_letkf.x
+                  ARGS testinput/letkf_perturbed_linearobserver.yaml
+                  TEST_DEPENDS test_l95_makeobs3d test_l95_genenspert )
+
+ecbuild_add_test( TARGET test_l95_letkf_perturbed_linearobserver_crossvalid
+                  COMMAND l95_letkf.x
+                  ARGS testinput/letkf_perturbed_linearobserver_crossvalid.yaml
+                  TEST_DEPENDS test_l95_makeobs3d test_l95_genenspert )
+
+ecbuild_add_test( TARGET test_l95_letkf_perturbed_unpert_member
+                  COMMAND l95_letkf.x
+                  ARGS testinput/letkf_perturbed_unpert_member.yaml
+                  TEST_DEPENDS test_l95_makeobs3d test_l95_genenspert )
 
 ecbuild_add_test( TARGET test_l95_getkf_offline_hofx
                   COMMAND l95_letkf.x
                   ARGS testinput/getkf_offline_hofx.yaml
                   TEST_DEPENDS test_l95_hofx3d_for_getkf )
 
-
-#####################################################################
-# tests of factory and parameters classes
-#####################################################################
-
-ecbuild_add_test( TARGET test_l95_linearmodelfactory
-                  SOURCES lorenz95/LinearModelFactory.cc
-                  ARGS "testinput/linearmodelfactory.yaml"
-                  LIBS lorenz95 )
-
-ecbuild_add_test( TARGET test_l95_obserrordiagparameters
-                  SOURCES lorenz95/ObsErrorDiagParameters.cc
-                  ARGS "testinput/obserrordiagparameters.yaml"
-                  LIBS lorenz95 )
+ecbuild_add_test( TARGET test_l95_getkf_offline_hofx_one_member
+                  COMMAND l95_letkf.x
+                  ARGS testinput/getkf_offline_hofx_one_member.yaml
+                  TEST_DEPENDS test_l95_hofx3d_for_getkf test_l95_getkf )
 
 #####################################################################
 # tests with simplified L95

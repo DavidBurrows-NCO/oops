@@ -16,11 +16,11 @@
 
 #include <boost/noncopyable.hpp>
 
-#include "oops/base/PostTimerParameters.h"
 #include "oops/util/DateTime.h"
+#include "oops/util/Duration.h"
 
-namespace util {
-  class Duration;
+namespace eckit {
+  class Configuration;
 }
 
 namespace oops {
@@ -35,19 +35,21 @@ namespace oops {
 class PostTimer : private boost::noncopyable {
  public:
   PostTimer();
-  explicit PostTimer(const PostTimerParameters &);
+  explicit PostTimer(const eckit::Configuration &);
   PostTimer(const util::DateTime &, const util::DateTime &, const util::Duration &);
 
   void initialize(const util::DateTime &, const util::DateTime &);
   bool itIsTime(const util::DateTime &);
 
  private:
-  PostTimerParameters options_;
   util::DateTime bgn_;
   util::DateTime end_;
   std::unique_ptr<util::DateTime> start_;
   std::unique_ptr<util::DateTime> finish_;
-  std::vector<util::DateTime> pptimes_;
+  util::Duration frequency_;
+  util::Duration first_;
+  std::vector<util::Duration> steps_;
+  std::vector<util::DateTime> times_;
 };
 
 // -----------------------------------------------------------------------------

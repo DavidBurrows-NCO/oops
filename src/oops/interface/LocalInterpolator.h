@@ -1,5 +1,5 @@
 /*
- * (C) Copyright 2022-2022 UCAR
+ * (C) Copyright 2022-2025 UCAR
  *
  * This software is licensed under the terms of the Apache Licence Version 2.0
  * which can be obtained at http://www.apache.org/licenses/LICENSE-2.0.
@@ -9,9 +9,12 @@
 
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "eckit/config/Configuration.h"
+
+#include "oops/atlas/Interpolator.h"
 #include "oops/base/Geometry.h"
 #include "oops/base/Increment.h"
 #include "oops/base/State.h"
@@ -19,72 +22,25 @@
 #include "oops/util/ObjectCounter.h"
 #include "oops/util/Printable.h"
 #include "oops/util/Timer.h"
-#include "oops/util/TypeTraits.h"
 
-namespace detail {
-
-// ApplyHelper selects whether to call the model interpolator's apply and applyAD methods using an
-// atlas::FieldSet interface or a model State/Increment interface.
-//
-// The fallback case uses the model State/Increment interface.
-template <typename MODEL, typename = cpp17::void_t<>>
-struct ApplyHelper {
-  static void apply(const typename MODEL::LocalInterpolator & interp,
-             const oops::Variables & vars, const oops::State<MODEL> & state,
-             const std::vector<bool> & mask, std::vector<double> & buffer) {
-    interp.apply(vars, state.state(), mask, buffer);
-  }
-  static void apply(const typename MODEL::LocalInterpolator & interp,
-             const oops::Variables & vars, const oops::Increment<MODEL> & increment,
-             const std::vector<bool> & mask, std::vector<double> & buffer) {
-    interp.apply(vars, increment.increment(), mask, buffer);
-  }
-  static void applyAD(const typename MODEL::LocalInterpolator & interp,
-             const oops::Variables & vars, oops::Increment<MODEL> & increment,
-             const std::vector<bool> & mask, const std::vector<double> & buffer) {
-    interp.applyAD(vars, increment.increment(), mask, buffer);
-  }
-};
-
-// The specialization calls the interpolator's FieldSet interface.
-// Note: Here we *assume* that if the interpolator has apply(FieldSet interface), then it also
-//       has applyAD(FieldSet interface). Code may fail to compile if this assumption is false.
-template <typename MODEL>
-struct ApplyHelper<MODEL, cpp17::void_t<decltype(std::declval<typename MODEL::LocalInterpolator>().
-                                                   apply(std::declval<oops::Variables>(),
-                                                         std::declval<atlas::FieldSet>(),
-                                                         std::declval<std::vector<bool>>(),
-                                                         std::declval<std::vector<double>&>()))>> {
-  static void apply(const typename MODEL::LocalInterpolator & interp,
-             const oops::Variables & vars, const oops::State<MODEL> & state,
-             const std::vector<bool> & mask, std::vector<double> & buffer) {
-    interp.apply(vars, state.fieldSet(), mask, buffer);
-  }
-  static void apply(const typename MODEL::LocalInterpolator & interp,
-             const oops::Variables & vars, const oops::Increment<MODEL> & increment,
-             const std::vector<bool> & mask, std::vector<double> & buffer) {
-    interp.apply(vars, increment.fieldSet(), mask, buffer);
-  }
-  static void applyAD(const typename MODEL::LocalInterpolator & interp,
-             const oops::Variables & vars, oops::Increment<MODEL> & increment,
-             const std::vector<bool> & mask, const std::vector<double> & buffer) {
-    interp.applyAD(vars, increment.fieldSet(), mask, buffer);
-  }
-};
-}  // namespace detail
 
 namespace oops {
+// Note: unlike many other "oops/interface/x" classes, the LocalInterpolator
+// is NOT in the oops::interface namespace. That's because there is no
+// derived "oops/base/x" class that wraps the interface for use by oops
+// applications.
 
 /// \brief Encapsulates local (ie on current MPI task) interpolators
-// -----------------------------------------------------------------------------
-
 template <typename MODEL>
-class LocalInterpolator : public util::Printable,
-                          private util::ObjectCounter<LocalInterpolator<MODEL> > {
+class LocalInterpolator : private util::Printable,
+                          private util::ObjectCounter<LocalInterpolator<MODEL>> {
   typedef typename MODEL::LocalInterpolator   LocalInterpolator_;
   typedef oops::Geometry<MODEL>            Geometry_;
   typedef oops::Increment<MODEL>           Increment_;
   typedef oops::State<MODEL>               State_;
+
+  static constexpr bool IsGenericInterpolator =
+    std::is_base_of_v<atlasbase::Interpolator, LocalInterpolator_>;
 
  public:
   static const std::string classname() {return "oops::LocalInterpolator";}
@@ -92,6 +48,10 @@ class LocalInterpolator : public util::Printable,
   LocalInterpolator(const eckit::Configuration &, const Geometry_ &,
                     const std::vector<double> &, const std::vector<double> &);
   ~LocalInterpolator();
+
+  static void preprocess(State_ &);
+  static void preprocess(Increment_ &);
+  static void preprocessAD(Increment_ &);
 
   void apply(const Variables &, const State_ &,
              const std::vector<bool> &, std::vector<double> &) const;
@@ -101,22 +61,27 @@ class LocalInterpolator : public util::Printable,
                const std::vector<bool> &, const std::vector<double> &) const;
 
  private:
-  std::unique_ptr<LocalInterpolator_> interpolator_;
   void print(std::ostream &) const override;
+
+  std::unique_ptr<LocalInterpolator_> interpolator_;
 };
 
 // -----------------------------------------------------------------------------
 
 template<typename MODEL>
 LocalInterpolator<MODEL>::LocalInterpolator(const eckit::Configuration & conf,
-                                            const Geometry_ & resol,
+                                            const Geometry_ & geometry,
                                             const std::vector<double> & lats,
                                             const std::vector<double> & lons)
   : interpolator_()
 {
   Log::trace() << "LocalInterpolator<MODEL>::LocalInterpolator starting" << std::endl;
   util::Timer timer(classname(), "LocalInterpolator");
-  interpolator_.reset(new LocalInterpolator_(conf, resol.geometry(), lats, lons));
+  if constexpr (IsGenericInterpolator) {
+    interpolator_.reset(new LocalInterpolator_(conf, geometry.generic(), lats, lons));
+  } else {
+    interpolator_.reset(new LocalInterpolator_(conf, geometry.geometry(), lats, lons));
+  }
   Log::trace() << "LocalInterpolator<MODEL>::LocalInterpolator done" << std::endl;
 }
 
@@ -133,12 +98,61 @@ LocalInterpolator<MODEL>::~LocalInterpolator() {
 // -----------------------------------------------------------------------------
 
 template<typename MODEL>
+void LocalInterpolator<MODEL>::preprocess(State_ & xx) {
+  Log::trace() << "LocalInterpolator<MODEL>::preprocess starting" << std::endl;
+  util::Timer timer(classname(), "preprocess");
+  if constexpr (IsGenericInterpolator) {
+    LocalInterpolator_::preprocess(xx.fieldSet().fieldSet());
+  } else {
+    LocalInterpolator_::preprocess(xx.state());
+  }
+  Log::trace() << "LocalInterpolator<MODEL>::preprocess done" << std::endl;
+}
+
+// -----------------------------------------------------------------------------
+
+template<typename MODEL>
+void LocalInterpolator<MODEL>::preprocess(Increment_ & dx) {
+  Log::trace() << "LocalInterpolator<MODEL>::preprocess starting" << std::endl;
+  util::Timer timer(classname(), "preprocess");
+  if constexpr (IsGenericInterpolator) {
+    LocalInterpolator_::preprocess(dx.fieldSet().fieldSet());
+  } else {
+    LocalInterpolator_::preprocess(dx.increment());
+  }
+  Log::trace() << "LocalInterpolator<MODEL>::preprocess done" << std::endl;
+}
+
+// -----------------------------------------------------------------------------
+
+template<typename MODEL>
+void LocalInterpolator<MODEL>::preprocessAD(Increment_ & dx) {
+  Log::trace() << "LocalInterpolator<MODEL>::preprocessAD starting" << std::endl;
+  util::Timer timer(classname(), "preprocessAD");
+  if constexpr (IsGenericInterpolator) {
+    LocalInterpolator_::preprocessAD(dx.fieldSet().fieldSet());
+    // Ensure data is propagated from the fieldset representation to the model-
+    // specific representation at the end of the (adjoint) interpolation:
+    dx.synchronizeFields();
+  } else {
+    LocalInterpolator_::preprocessAD(dx.increment());
+  }
+  Log::trace() << "LocalInterpolator<MODEL>::preprocessAD done" << std::endl;
+}
+
+// -----------------------------------------------------------------------------
+
+template<typename MODEL>
 void LocalInterpolator<MODEL>::apply(const Variables & vars, const State_ & xx,
                                      const std::vector<bool> & mask,
-                                     std::vector<double> & vect) const {
+                                     std::vector<double> & buffer) const {
   Log::trace() << "LocalInterpolator<MODEL>::apply starting" << std::endl;
   util::Timer timer(classname(), "apply");
-  detail::ApplyHelper<MODEL>::apply(*interpolator_, vars, xx, mask, vect);
+  if constexpr (IsGenericInterpolator) {
+    interpolator_->apply(vars, xx.fieldSet().fieldSet(), mask, buffer);
+  } else {
+    interpolator_->apply(vars, xx.state(), mask, buffer);
+  }
   Log::trace() << "LocalInterpolator<MODEL>::apply done" << std::endl;
 }
 
@@ -147,10 +161,14 @@ void LocalInterpolator<MODEL>::apply(const Variables & vars, const State_ & xx,
 template<typename MODEL>
 void LocalInterpolator<MODEL>::apply(const Variables & vars, const Increment_ & dx,
                                      const std::vector<bool> & mask,
-                                     std::vector<double> & vect) const {
+                                     std::vector<double> & buffer) const {
   Log::trace() << "LocalInterpolator<MODEL>::applyTL starting" << std::endl;
   util::Timer timer(classname(), "applyTL");
-  detail::ApplyHelper<MODEL>::apply(*interpolator_, vars, dx, mask, vect);
+  if constexpr (IsGenericInterpolator) {
+    interpolator_->apply(vars, dx.fieldSet().fieldSet(), mask, buffer);
+  } else {
+    interpolator_->apply(vars, dx.increment(), mask, buffer);
+  }
   Log::trace() << "LocalInterpolator<MODEL>::applyTL done" << std::endl;
 }
 
@@ -159,10 +177,14 @@ void LocalInterpolator<MODEL>::apply(const Variables & vars, const Increment_ & 
 template<typename MODEL>
 void LocalInterpolator<MODEL>::applyAD(const Variables & vars, Increment_ & dx,
                                        const std::vector<bool> & mask,
-                                       const std::vector<double> & vect) const {
+                                       const std::vector<double> & buffer) const {
   Log::trace() << "LocalInterpolator<MODEL>::applyAD starting" << std::endl;
   util::Timer timer(classname(), "applyAD");
-  detail::ApplyHelper<MODEL>::applyAD(*interpolator_, vars, dx, mask, vect);
+  if constexpr (IsGenericInterpolator) {
+    interpolator_->applyAD(vars, dx.fieldSet().fieldSet(), mask, buffer);
+  } else {
+    interpolator_->applyAD(vars, dx.increment(), mask, buffer);
+  }
   Log::trace() << "LocalInterpolator<MODEL>::applyAD done" << std::endl;
 }
 

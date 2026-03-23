@@ -1,5 +1,6 @@
 /*
  * (C) Copyright 2009-2016 ECMWF.
+ * (C) Crown Copyright 2023, the Met Office
  *
  * This software is licensed under the terms of the Apache Licence Version 2.0
  * which can be obtained at http://www.apache.org/licenses/LICENSE-2.0.
@@ -31,6 +32,8 @@
 #include "oops/util/DateTime.h"
 #include "oops/util/Duration.h"
 #include "oops/util/Logger.h"
+#include "oops/util/missingValues.h"
+#include "oops/util/TimeWindow.h"
 
 namespace oops {
 
@@ -52,8 +55,8 @@ template<typename MODEL, typename OBS> class CostJcDFI : public CostTermBase<MOD
 
  public:
 /// Construct \f$ J_c\f$.
-  CostJcDFI(const eckit::Configuration &, const Geometry_ &, const util::DateTime &,
-            const util::Duration &, const util::Duration & tstep = util::Duration(0));
+  CostJcDFI(const eckit::Configuration &, const Geometry_ &, const util::TimeWindow &,
+                                    const util::Duration & tstep = util::Duration(0));
 
 /// Destructor
   virtual ~CostJcDFI() {}
@@ -91,7 +94,11 @@ template<typename MODEL, typename OBS> class CostJcDFI : public CostTermBase<MOD
 /// Reset trajectory.
   void resetLinearization() override;
 
+/// updates for continuous DA
+  void applyContDaUpdate(const eckit::Configuration & cdaConfig) override;
+
  private:
+  util::TimeWindow timeWindow_;
   util::DateTime vt_;
   util::Duration span_;
   double alpha_;
@@ -100,7 +107,6 @@ template<typename MODEL, typename OBS> class CostJcDFI : public CostTermBase<MOD
   const Geometry_ & resol_;
   const util::Duration tstep_;
   const Geometry_ * tlres_;
-  util::Duration tlstep_;
   mutable std::shared_ptr<WeightedDiff<MODEL, Increment_, State_> > filter_;
   mutable std::shared_ptr<WeightedDiffTLAD<MODEL> > ftlad_;
   Variables vars_;
@@ -110,14 +116,15 @@ template<typename MODEL, typename OBS> class CostJcDFI : public CostTermBase<MOD
 
 template<typename MODEL, typename OBS>
 CostJcDFI<MODEL, OBS>::CostJcDFI(const eckit::Configuration & conf, const Geometry_ & resol,
-                                 const util::DateTime & vt, const util::Duration & span,
-                                 const util::Duration & tstep)
-  : vt_(vt), span_(span), alpha_(0), wfct_(), gradFG_(),
-    resol_(resol), tstep_(tstep), tlres_(), tlstep_(), filter_(), vars_(conf, "filtered variables")
+                                 const util::TimeWindow & timeWindow, const util::Duration & tstep)
+  : timeWindow_(timeWindow), vt_(), span_(), alpha_(0.0), wfct_(), gradFG_(),
+    resol_(resol), tstep_(tstep), tlres_(), filter_(), vars_(conf, "filtered variables")
 {
-  alpha_ = conf.getDouble("alpha");
+  vt_ = timeWindow_.midpoint();
+  span_ = timeWindow_.length();
   if (conf.has("ftime")) vt_ = util::DateTime(conf.getString("ftime"));
   if (conf.has("span")) span_ = util::Duration(conf.getString("span"));
+  alpha_ = conf.getDouble("alpha");
 //  wfct_.reset(WeightFactory::create(config)); YT
   wfct_.reset(new DolphChebyshev(conf));
   Log::trace() << "CostJcDFI created" << std::endl;
@@ -151,8 +158,8 @@ template<typename MODEL, typename OBS>
 void CostJcDFI<MODEL, OBS>::setPostProcTraj(const CtrlVar_ &, const eckit::Configuration & conf,
                                             const Geometry_ & tlres, PostProcTLAD_ & pptraj) {
   tlres_ = &tlres;
-  tlstep_ = util::Duration(conf.getString("linear model.tstep", tstep_.toString()));
-  ftlad_.reset(new WeightedDiffTLAD<MODEL>(vars_, vt_, span_, tstep_, *tlres_, *wfct_));
+  const util::Duration tlstep(conf.getString("linear model.tstep", tstep_.toString()));
+  ftlad_.reset(new WeightedDiffTLAD<MODEL>(vars_, vt_, span_, tlstep, *tlres_, *wfct_));
   pptraj.enrollProcessor(ftlad_);
 }
 
@@ -238,6 +245,18 @@ template<typename MODEL, typename OBS>
 void CostJcDFI<MODEL, OBS>::resetLinearization() {
   gradFG_.reset();
   ftlad_.reset();
+}
+
+// -----------------------------------------------------------------------------
+
+template<typename MODEL, typename OBS>
+void CostJcDFI<MODEL, OBS>::applyContDaUpdate(const eckit::Configuration & cdaConfig) {
+  if (cdaConfig.has("time window")) {
+    util::TimeWindow newWindow(cdaConfig.getSubConfiguration("time window"));
+    timeWindow_ = newWindow;
+  }
+  vt_ = timeWindow_.midpoint();
+  span_ = timeWindow_.length();
 }
 
 // -----------------------------------------------------------------------------

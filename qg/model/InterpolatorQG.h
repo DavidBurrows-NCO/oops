@@ -10,7 +10,13 @@
 #include <ostream>
 #include <vector>
 
+#include "oops/generic/UnstructuredInterpolator.h"
+#include "oops/util/abor1_cpp.h"
 #include "oops/util/Printable.h"
+
+namespace atlas {
+  class FieldSet;
+}
 
 namespace eckit {
   class Configuration;
@@ -34,6 +40,10 @@ class InterpolatorQG : public util::Printable {
                  const std::vector<double> &, const std::vector<double> &);
   ~InterpolatorQG();
 
+  static void preprocess(StateQG &);
+  static void preprocess(IncrementQG &);
+  static void preprocessAD(IncrementQG &);
+
   void apply(const oops::Variables &, const StateQG &, const std::vector<bool> &,
              std::vector<double> &) const;
   void apply(const oops::Variables &, const IncrementQG &, const std::vector<bool> &,
@@ -44,9 +54,9 @@ class InterpolatorQG : public util::Printable {
  private:
   void apply(const oops::Variables &, const FieldsQG &, const std::vector<bool> &,
              std::vector<double> &) const;
-  void print(std::ostream &) const;
+  void print(std::ostream &) const override;
 
-  const size_t nlevs_;
+  const GeometryQG & grid_;;
   const size_t nlocs_;
   std::vector<double> locs_;
 };

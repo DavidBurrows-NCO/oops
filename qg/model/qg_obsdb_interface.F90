@@ -13,7 +13,6 @@ use atlas_module
 use fckit_configuration_module, only: fckit_configuration
 use datetime_mod
 use duration_mod
-use fckit_log_module, only: fckit_log
 use iso_c_binding
 use string_f_c_mod
 use qg_locs_mod
@@ -52,6 +51,9 @@ call c_f_datetime(c_winend,winend)
 
 ! Call Fortran
 call qg_obsdb_setup(self,f_conf,winbgn,winend)
+
+! Release memory
+call f_conf%final()
 
 end subroutine qg_obsdb_setup_c
 ! ------------------------------------------------------------------------------
@@ -215,6 +217,9 @@ call c_f_duration(c_step,step)
 ! Call Fortran
 call qg_obsdb_generate(self,grp,f_conf,bgn,step,ktimes,kobs)
 
+! Release memory
+call f_conf%final()
+
 end subroutine qg_obsdb_generate_c
 ! ------------------------------------------------------------------------------
 !> Get observation data size
@@ -240,5 +245,28 @@ call c_f_string(c_grp,grp)
 call qg_obsdb_nobs(self,grp,kobs)
 
 end subroutine qg_obsdb_nobs_c
+! ------------------------------------------------------------------------------
+subroutine qg_obsdb_has_c(c_key_self,lgrp,c_grp,khas) bind(c,name='qg_obsdb_has_f90')
+
+implicit none
+
+! Passed variables
+integer(c_int),intent(in) :: c_key_self                  !< Observation data
+integer(c_int),intent(in) :: lgrp                        !< Group size
+character(kind=c_char,len=1),intent(in) :: c_grp(lgrp+1) !< Group name
+integer(c_int),intent(inout) :: khas                     !< Number of observations
+
+! Local variables
+type(qg_obsdb),pointer :: self
+character(len=lgrp) :: grp
+
+! Interface
+call qg_obsdb_registry%get(c_key_self,self)
+call c_f_string(c_grp,grp)
+
+! Call Fortran
+call qg_obsdb_has(self,grp,khas)
+
+end subroutine qg_obsdb_has_c
 ! ------------------------------------------------------------------------------
 end module qg_obsdb_interface

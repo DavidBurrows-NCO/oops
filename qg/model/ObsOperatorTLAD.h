@@ -16,11 +16,13 @@
 
 #include <boost/noncopyable.hpp>
 
-#include "model/ObsOperatorParameters.h"
-
+#include "oops/qg/ObsDataQG.h"
 #include "oops/util/Printable.h"
 
 // Forward declarations
+namespace eckit {
+  class Configuration;
+}
 
 namespace oops {
   class Variables;
@@ -37,15 +39,18 @@ namespace qg {
 // -----------------------------------------------------------------------------
 
 class ObsOperatorTLAD : public util::Printable,
-                       private boost::noncopyable {
+                        private boost::noncopyable {
  public:
-  typedef ObservationParameters Parameters_;
+  typedef ObsDataQG<int> QCFlags_;
 
-  ObsOperatorTLAD(const ObsSpaceQG &, const Parameters_ &);
+
+  ObsOperatorTLAD(const ObsSpaceQG &, const eckit::Configuration &);
+
   ~ObsOperatorTLAD();
 
 /// Obs Operator
-  void setTrajectory(const GomQG &, const ObsBias &);
+  void setTrajectory(const GomQG &, const ObsBias &,
+                     const QCFlags_ &);
   void simulateObsTL(const GomQG &, ObsVecQG &, const ObsBiasIncrement &) const;
   void simulateObsAD(GomQG &, const ObsVecQG &, ObsBiasIncrement &) const;
 

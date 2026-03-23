@@ -21,18 +21,9 @@
 #include "oops/util/DateTime.h"
 #include "oops/util/Duration.h"
 #include "oops/util/Logger.h"
+#include "oops/util/Timer.h"
 
 namespace oops {
-
-template <typename MODEL>
-class GetValuesParameters : public oops::Parameters {
-  OOPS_CONCRETE_PARAMETERS(GetValuesParameters, Parameters)
-
-  typedef typename VariableChange<MODEL>::Parameters_ VarChangeParameters_;
-
- public:
-  Parameter<VarChangeParameters_> variableChange{"variable change", {}, this};
-};
 
 /// \brief Fills GeoVaLs with requested variables at requested locations during model run
 template <typename MODEL, typename OBS>
@@ -43,9 +34,10 @@ class GetValuePosts : public PostBase<State<MODEL>> {
 
  public:
 /// \brief Saves Locations and Variables to be processed
-  explicit GetValuePosts(const GetValuesParameters<MODEL> &);
+  explicit GetValuePosts(const eckit::Configuration &);
 
-  void append(GetValuePtr_);
+  virtual void append(GetValuePtr_);
+  virtual void clear();
 
  private:
 /// \brief initialization before model run: sets up GetValues and allocate GeoVaLs
@@ -55,7 +47,7 @@ class GetValuePosts : public PostBase<State<MODEL>> {
   void doFinalize(const State_ &) override;
 
 // Data
-  const GetValuesParameters<MODEL> params_;
+  const eckit::LocalConfiguration cvConf_;
   std::vector<GetValuePtr_> getvals_;
   Variables geovars_;
 };
@@ -63,8 +55,9 @@ class GetValuePosts : public PostBase<State<MODEL>> {
 // -----------------------------------------------------------------------------
 
 template <typename MODEL, typename OBS>
-GetValuePosts<MODEL, OBS>::GetValuePosts(const GetValuesParameters<MODEL>& params)
-  : PostBase<State_>(), params_(params), getvals_(), geovars_() {
+GetValuePosts<MODEL, OBS>::GetValuePosts(const eckit::Configuration & conf)
+  : PostBase<State_>(), cvConf_(conf.getSubConfiguration("variable change")), getvals_(), geovars_()
+{
   Log::trace() << "GetValuePosts::GetValuePosts" << std::endl;
 }
 
@@ -81,6 +74,15 @@ void GetValuePosts<MODEL, OBS>::append(GetValuePtr_ getval) {
 // -----------------------------------------------------------------------------
 
 template <typename MODEL, typename OBS>
+void GetValuePosts<MODEL, OBS>::clear() {
+  Log::trace() << "GetValuePosts::clear start" << std::endl;
+  getvals_.clear();
+  geovars_ = Variables();
+  Log::trace() << "GetValuePosts::clear done" << std::endl;
+}
+
+// -----------------------------------------------------------------------------
+template <typename MODEL, typename OBS>
 void GetValuePosts<MODEL, OBS>::doInitialize(const State_ &, const util::DateTime &,
                                              const util::Duration & tstep) {
   Log::trace() << "GetValuePosts::doInitialize start" << std::endl;
@@ -94,10 +96,14 @@ template <typename MODEL, typename OBS>
 void GetValuePosts<MODEL, OBS>::doProcessing(const State_ & xx) {
   Log::trace() << "GetValuePosts::doProcessing start" << std::endl;
 
-  VariableChange_ chvar(params_.variableChange.value(), xx.geometry());
+  VariableChange_ chvar(cvConf_, xx.geometry());
 
   State_ zz(xx);
   chvar.changeVar(zz, geovars_);
+
+  // Optimization: enable any preprocessing of the state, if required by the interpolator
+  // inside GetValues, to be applied once before the loop over obs types:
+  GetValues<MODEL, OBS>::preprocess(zz);
 
   for (GetValuePtr_ getval : getvals_) getval->process(zz);
 

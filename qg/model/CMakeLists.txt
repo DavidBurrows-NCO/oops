@@ -1,17 +1,14 @@
 list( APPEND oops_qg_src_files
-AnalyticInit.cc
-AnalyticInit.h
 ChangeVarQG.cc
 ChangeVarQG.h
 ChangeVarTLADQG.cc
 ChangeVarTLADQG.h
-ErrorCovarianceParameters.h
+ErrorCovarianceIdQG.cc
+ErrorCovarianceIdQG.h
 ErrorCovarianceQG.cc
 ErrorCovarianceQG.h
 FieldsQG.cc
 FieldsQG.h
-FinalCheck.cc
-FinalCheck.h
 GeometryQG.cc
 GeometryQG.h
 GeometryQGIterator.cc
@@ -29,11 +26,12 @@ LocalizationMatrixQG.h
 ModelBias.h
 ModelBiasCovariance.h
 ModelBiasIncrement.h
+ModelData.cc
+ModelData.h
 ModelQG.cc
 ModelQG.h
 ObsBias.cc
 ObsBias.h
-ObsBiasParameters.h
 ObsBiasCovariance.cc
 ObsBiasCovariance.h
 ObsBiasIncrement.cc
@@ -42,6 +40,10 @@ ObsBiasPreconditioner.cc
 ObsBiasPreconditioner.h
 ObsDataQG.h
 ObsDiagsQG.h
+ObsErrorDiagQG.cc
+ObsErrorDiagQG.h
+ObsFilter.cc
+ObsFilter.h
 ObsIteratorQG.cc
 ObsIteratorQG.h
 ObsLocQG.cc
@@ -50,7 +52,6 @@ ObsOpBaseQG.cc
 ObsOpBaseQG.h
 ObsOpBaseTLAD.cc
 ObsOpBaseTLAD.h
-ObsOperatorParameters.h
 ObsOperatorQG.cc
 ObsOperatorQG.h
 ObsOperatorTLAD.cc
@@ -71,9 +72,9 @@ ObsWindQG.cc
 ObsWindQG.h
 ObsWindTLAD.cc
 ObsWindTLAD.h
-QCmanager.cc
-QCmanager.h
 QgFortran.h
+QgObsTraits.h
+QgObsTraitsFwd.h
 QgTraits.h
 StateQG.cc
 StateQG.h
@@ -100,6 +101,8 @@ qg_geom_interface.F90
 qg_geom_mod.F90
 qg_geom_iter_interface.F90
 qg_geom_iter_mod.F90
+qg_getvalues_interp_interface.F90
+qg_getvalues_interp_mod.F90
 qg_gom_interface.F90
 qg_gom_mod.F90
 qg_interp_mod.F90

@@ -1,5 +1,6 @@
 /*
  * (C) Copyright 2020 UCAR.
+ * (C) Crown Copyright 2023, the Met Office.
  *
  * This software is licensed under the terms of the Apache Licence Version 2.0
  * which can be obtained at http://www.apache.org/licenses/LICENSE-2.0.
@@ -10,122 +11,131 @@
 #include <algorithm>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "eckit/config/LocalConfiguration.h"
 
 #include "oops/base/Geometry.h"
 #include "oops/base/GetValues.h"
-#include "oops/base/ObsError.h"
-#include "oops/base/ObsFilters.h"
+#include "oops/base/GetValueTLADs.h"
+#include "oops/base/Locations.h"
+#include "oops/base/ObserverUtils.h"
+#include "oops/base/ObsOperatorBase.h"
+#include "oops/base/ObsVariables.h"
 #include "oops/base/ObsVector.h"
 #include "oops/base/Variables.h"
 #include "oops/interface/GeoVaLs.h"
-#include "oops/interface/Locations.h"
 #include "oops/interface/ObsAuxControl.h"
 #include "oops/interface/ObsDataVector.h"
 #include "oops/interface/ObsDiagnostics.h"
+#include "oops/interface/ObsError.h"
+#include "oops/interface/ObsFilter.h"
 #include "oops/interface/ObsOperator.h"
 #include "oops/interface/ObsSpace.h"
 #include "oops/util/Logger.h"
-#include "oops/util/parameters/Parameter.h"
-#include "oops/util/parameters/Parameters.h"
-#include "oops/util/parameters/RequiredParameter.h"
 
 namespace oops {
 
-template <typename OBS>
-class ObserverParameters : public Parameters {
-  OOPS_CONCRETE_PARAMETERS(ObserverParameters, Parameters)
-
-  typedef typename OBS::ObsOperator::Parameters_ ObsOperatorParameters_;
-  typedef typename OBS::LinearObsOperator::Parameters_ LinearObsOperatorParameters_;
-
- public:
-  oops::RequiredParameter<ObsOperatorParameters_> obsOperator{"obs operator", this};
-  // Options used to configure filters.
-  ObsFiltersParameters<OBS> filtersParameters{this};
-  oops::Parameter<eckit::LocalConfiguration> getValues{
-    "get values", eckit::LocalConfiguration(), this};
-
-  // Options used by ObserverTLAD. In the current design there is some overlap between the options
-  // used by Observer and ObserverTLAD, so for now we include these options in ObserverParameters
-  // to simplify the transition to Parameters. Ultimately, it will likely be a cleaner design to
-  // separate out the options into ObserverParameters and ObserverTLADParameters.
-  oops::Parameter<bool> monitoringOnly{"monitoring only", false, this};
-  oops::OptionalParameter<LinearObsOperatorParameters_> linearObsOperator{"linear obs operator",
-      this};
-};
-
 // -----------------------------------------------------------------------------
 
-/// \brief Computes observation operator, applying bias correction and QC filters
+/// \brief Computes observation operator, applying bias correction and QC filter
 template <typename MODEL, typename OBS>
 class Observer {
   typedef Geometry<MODEL>              Geometry_;
   typedef GeoVaLs<OBS>                 GeoVaLs_;
+  typedef GetValueTLADs<MODEL, OBS>    GetValueTLADs_;
   typedef GetValues<MODEL, OBS>        GetValues_;
   typedef Locations<OBS>               Locations_;
   typedef ObsAuxControl<OBS>           ObsAuxCtrl_;
   typedef ObsDataVector<OBS, int>      ObsDataInt_;
   typedef ObsDiagnostics<OBS>          ObsDiags_;
   typedef ObsError<OBS>                ObsError_;
-  typedef ObserverParameters<OBS>      Parameters_;
-  typedef ObsFilters<OBS>              ObsFilters_;
+  typedef ObsFilter<OBS>               ObsFilter_;
   typedef ObsOperator<OBS>             ObsOperator_;
+  typedef ObsOperatorBase<OBS>         ObsOperatorBase_;
   typedef ObsSpace<OBS>                ObsSpace_;
   typedef ObsVector<OBS>               ObsVector_;
   typedef ObsDataVector<OBS, float>    ObsDataVector_;
 
-
  public:
 /// \brief Initializes ObsOperators, Locations, and QC data
-  Observer(const ObsSpace_ &, const Parameters_ &);
+  Observer(const ObsSpace_ & obspace, const eckit::Configuration & conf,
+           std::unique_ptr<ObsOperatorBase_> obsOpBase = nullptr);
 
-/// \brief Initializes variables, obs bias, obs filters (could be different for
+/// \brief Initializes variables, obs bias, obs filter (could be different for
 /// different iterations
-  std::shared_ptr<GetValues_> initialize(const Geometry_ &, const ObsAuxCtrl_ &,
-                                         ObsError_ &, const eckit::Configuration &);
+  std::vector<std::shared_ptr<GetValues_>> initialize(const Geometry_ &, const ObsAuxCtrl_ &,
+                                                      ObsError_ &, const eckit::Configuration &);
 
 /// \brief Computes H(x) from the filled in GeoVaLs
-  void finalize(ObsVector_ &);
+  void finalize(ObsVector_ &, ObsDataInt_ &);
+
+  int resetObsPert(const Geometry_ &, std::unique_ptr<ObsOperatorBase_>,
+                   const std::shared_ptr<GetValueTLADs_> &, int &);
+
+  void updateObserver(const eckit::Configuration &);
 
  private:
-  Parameters_                   parameters_;
-  const ObsSpace_ &             obspace_;    // ObsSpace used in H(x)
-  Variables                     geovars_;
-  std::vector<size_t>           varsizes_;   // Sizes of variables requested from model
-  std::unique_ptr<ObsOperator_> obsop_;      // Obs operator
-  std::unique_ptr<Locations_>   locations_;  // locations
-  const ObsAuxCtrl_ *           biascoeff_;  // bias coefficients
-  ObsError_ *                   Rmat_;       // Obs error covariance
-  std::unique_ptr<ObsFilters_>  filters_;    // QC filters
-  std::unique_ptr<ObsDataVector_> obserrfilter_;  // Obs error std dev for processed variables
-  std::shared_ptr<GetValues_>   getvals_;    // Postproc passed to the model during integration.
-  std::shared_ptr<ObsDataInt_>  qcflags_;    // QC flags (should not be a pointer)
-  bool                          initialized_;
+  typedef std::vector<size_t> VariableSizes;
+
+  const ObsSpace_ &                 obspace_;       // ObsSpace used in H(x)
+  Variables                         allVars_;       // All required variables
+  VariableSizes                     allVarSizes_;   // Sizes of these variables
+  std::unique_ptr<ObsOperatorBase_> obsop_;         // Obs operator
+  std::unique_ptr<Locations_>       locations_;     // Obs locations
+  const ObsAuxCtrl_ *               biascoeff_;     // bias coefficients
+  ObsError_ *                       Rmat_;          // Obs error covariance
+  std::unique_ptr<ObsFilter_>       filter_;        // QC filter
+  std::shared_ptr<ObsDataVector_>   obserrfilter_;  // Obs error std dev for processed variables
+  // Instances of GetValues. Each receives a list of model variables and a set of paths along which
+  // these variables should be interpolated. The interpolated values are stored in a single GeoVaLs
+  // object (shared between all instances of GetValues).
+  std::vector<std::shared_ptr<GetValues_>> getvals_;
+  std::shared_ptr<ObsDataInt_>      qcflags_;        // QC flags (should not be a pointer)
+  bool                              initialized_;
+  bool                              hasGeoVaLsFile_;
   std::unique_ptr<eckit::LocalConfiguration> iterconf_;
+  eckit::LocalConfiguration gvConf_;
+  eckit::LocalConfiguration filterConf_;
+  eckit::LocalConfiguration geovalsConf_;
 };
 
 // -----------------------------------------------------------------------------
 
 template <typename MODEL, typename OBS>
-Observer<MODEL, OBS>::Observer(const ObsSpace_ & obspace, const Parameters_ & params)
-  : parameters_(params), obspace_(obspace), geovars_(), varsizes_(), obsop_(), locations_(),
-    biascoeff_(nullptr), filters_(), qcflags_(), initialized_(false)
+Observer<MODEL, OBS>::Observer(const ObsSpace_ & obspace, const eckit::Configuration & conf,
+                               std::unique_ptr<ObsOperatorBase_> obsOpBase)
+  : obspace_(obspace), obsop_(), biascoeff_(nullptr), filter_(), qcflags_(), initialized_(false),
+    hasGeoVaLsFile_(false), gvConf_(conf.getSubConfiguration("get values")), filterConf_(),
+    geovalsConf_()
 {
   Log::trace() << "Observer::Observer start" << std::endl;
+
   /// Set up observation operators
-  obsop_.reset(new ObsOperator_(obspace_, parameters_.obsOperator));
+  if (obsOpBase == nullptr) {
+    obsop_.reset(new ObsOperator_(obspace_, eckit::LocalConfiguration(conf, "obs operator")));
+  } else {
+    obsop_ = std::move(obsOpBase);
+  }
   qcflags_.reset(new ObsDataInt_(obspace_, obspace_.obsvariables()));
   obserrfilter_.reset(new ObsDataVector_(obspace_, obspace_.obsvariables(), "ObsError"));
+  eckit::LocalConfiguration tmpconf;
+  if (conf.get("obs filtering", tmpconf))     filterConf_.set("obs filtering", tmpconf);
+  if (conf.get("obs filters", tmpconf))       filterConf_.set("obs filters", tmpconf);
+  if (conf.get("obs pre filters", tmpconf))   filterConf_.set("obs pre filters", tmpconf);
+  if (conf.get("obs prior filters", tmpconf)) filterConf_.set("obs prior filters", tmpconf);
+  if (conf.get("obs post filters", tmpconf))  filterConf_.set("obs post filters", tmpconf);
+
+  if (conf.get("geovals", geovalsConf_)) {
+    hasGeoVaLsFile_ = true;
+  }
   Log::trace() << "Observer::Observer done" << std::endl;
 }
 
 // -----------------------------------------------------------------------------
-
 template <typename MODEL, typename OBS>
-std::shared_ptr<GetValues<MODEL, OBS>>
+std::vector<std::shared_ptr<GetValues<MODEL, OBS>>>
 Observer<MODEL, OBS>::initialize(const Geometry_ & geom, const ObsAuxCtrl_ & biascoeff,
                                  ObsError_ & R, const eckit::Configuration & conf) {
   Log::trace() << "Observer<MODEL, OBS>::initialize start" << std::endl;
@@ -134,25 +144,37 @@ Observer<MODEL, OBS>::initialize(const Geometry_ & geom, const ObsAuxCtrl_ & bia
   biascoeff_ = &biascoeff;
   Rmat_ = &R;
 
-  // Set up QC filters and run preprocess
+  // Set up QC filter and run preprocess
   const int iterfilt = iterconf_->getInt("iteration", 0);
-  filters_.reset(new ObsFilters_(obspace_,
-                                 parameters_.filtersParameters,
-                                 qcflags_, *obserrfilter_, iterfilt));
-  filters_->preProcess();
+  filter_.reset(new ObsFilter_(obspace_, filterConf_, qcflags_, obserrfilter_, iterfilt));
+  filter_->preProcess();
 
-// Set up variables that will be requested from the model
-  geovars_ += obsop_->requiredVars();
-  geovars_ += biascoeff_->requiredVars();
-  geovars_ += filters_->requiredVars();
-  varsizes_ = geom.variableSizes(geovars_);
+  if (!initialized_) {
+// Get the list of required variables
+    oops::Variables geovars = obsop_->requiredVars();
+    geovars += biascoeff_->requiredVars();
+    geovars += filter_->requiredVars();
+
+// Get the observation locations and their discretizations
+    locations_ = std::make_unique<Locations_>(obsop_->locations());
+
+  // Required variables grouped by the set of paths along which they'll be interpolated
+    const std::vector<oops::Variables> groupedVars = groupVariablesByLocationSamplingMethod(
+          geovars, *locations_);
+
+// Get variable sizes (i.e. the numbers of levels in the corresponding GeoVaLs)
+    const std::vector<VariableSizes> groupedVarSizes = variableSizes(groupedVars, geom);
+
+    std::tie(allVars_, allVarSizes_) = mergeVariablesAndSizes(groupedVars, groupedVarSizes);
 
 // Set up GetValues
-  locations_.reset(new Locations_(obsop_->locations()));
-  getvals_.reset(new GetValues_(parameters_.getValues, geom, obspace_.windowStart(),
-                                obspace_.windowEnd(), *locations_, geovars_));
+    if (!hasGeoVaLsFile_) {
+      getvals_ = makeGetValuesVector(gvConf_, geom, obspace_.timeWindow(),
+                                     *locations_, groupedVars);
+    }
+    initialized_ = true;
+  }
 
-  initialized_ = true;
   Log::trace() << "Observer<MODEL, OBS>::initialize done" << std::endl;
   return getvals_;
 }
@@ -160,22 +182,32 @@ Observer<MODEL, OBS>::initialize(const Geometry_ & geom, const ObsAuxCtrl_ & bia
 // -----------------------------------------------------------------------------
 
 template <typename MODEL, typename OBS>
-void Observer<MODEL, OBS>::finalize(ObsVector_ & yobsim) {
+void Observer<MODEL, OBS>::finalize(ObsVector_ & yobsim, ObsDataInt_ & qcflags) {
   oops::Log::trace() << "Observer<MODEL, OBS>::finalize start" << std::endl;
   ASSERT(initialized_);
 
-  GeoVaLs_ geovals(*locations_, geovars_, varsizes_);
-
   // Fill GeoVaLs
-  getvals_->fillGeoVaLs(geovals);
+  GeoVaLs_ geovals = hasGeoVaLsFile_
+                     ? GeoVaLs_(geovalsConf_,
+                                 obspace_, allVars_)
+                     : makeAndFillGeoVaLs(*locations_, allVars_,
+                                          allVarSizes_, getvals_);
 
-  /// Call prior filters
-  filters_->priorFilter(geovals);
+  // Compute the reduced representation of the GeoVaLs for which it's been requested
+  oops::Variables reducedVars = biascoeff_->requiredVars();
+  reducedVars += filter_->requiredVars();
+  obsop_->computeReducedVars(reducedVars, geovals);
+
+  /// Call prior filter
+  filter_->priorFilter(geovals);
 
   /// Setup diagnostics
-  Variables vars;
-  vars += filters_->requiredHdiagnostics();
+  ObsVariables vars;
+  vars += filter_->requiredHdiagnostics();
   vars += biascoeff_->requiredHdiagnostics();
+  // The current interface makes it possible to assign different location sampling methods not only
+  // to GeoVaLs, but also to ObsDiagnostics. We could simplify things and assume there'll always
+  // be a 1-to-1 mapping between obs locations and columns of ObsDiagnostics.
   ObsDiags_ ydiags(obspace_, *locations_, vars);
 
   // Setup bias vector
@@ -183,12 +215,13 @@ void Observer<MODEL, OBS>::finalize(ObsVector_ & yobsim) {
   ybias.zero();
 
   /// Compute H(x)
-  obsop_->simulateObs(geovals, yobsim, *biascoeff_, ybias, ydiags);
+  obsop_->simulateObs(geovals, yobsim, *biascoeff_, *qcflags_, ybias, ydiags);
 
-  /// Call posterior filters
-  filters_->postFilter(geovals, yobsim, ybias, ydiags);
+  /// Call posterior filter
+  filter_->postFilter(geovals, yobsim, ybias, ydiags);
+  obserrfilter_->mask(*qcflags_);
 
-  // Update R with obs errors that filters might have updated
+  // Update R with obs errors that filter might have updated
   ObsVector_ obserr(Rmat_->obserrors());
   obserr = *obserrfilter_;
   Rmat_->update(obserr);
@@ -198,7 +231,7 @@ void Observer<MODEL, OBS>::finalize(ObsVector_ & yobsim) {
   if (iterconf_->has("iteration")) siter = iterconf_->getString("iteration");
 
   if (iterconf_->getBool("save qc", true)) {
-    const std::string qcname  = "EffectiveQC" + siter;
+    const std::string qcname = "EffectiveQC" + siter;
     qcflags_->save(qcname);
   }
   if (iterconf_->getBool("save hofx", true)) {
@@ -216,8 +249,43 @@ void Observer<MODEL, OBS>::finalize(ObsVector_ & yobsim) {
 
   Log::info() << "Observer::finalize QC = " << *qcflags_ << std::endl;
 
+  // Copy qc flags to pass out
+  qcflags = *qcflags_;
+
   initialized_ = false;
   Log::trace() << "Observer<MODEL, OBS>::finalize done" << std::endl;
+}
+
+// -----------------------------------------------------------------------------
+
+template <typename MODEL, typename OBS>
+int Observer<MODEL, OBS>::resetObsPert(const Geometry_ & geom,
+                                       std::unique_ptr<ObsOperatorBase_> obsOpBase,
+                                       const std::shared_ptr<GetValueTLADs_> & getValTLs,
+                                       int & index) {
+  obsop_ = std::move(obsOpBase);
+  int size = getvals_.size();
+  for (int ii = 0; ii < size; ++ii) {
+    getvals_[ii] = (*getValTLs)[ii + index];
+  }
+
+  allVars_ = obsop_->requiredVars();
+  allVarSizes_ = geom.variableSizes(allVars_);
+  initialized_ = true;
+
+  return size + index;
+}
+
+// -----------------------------------------------------------------------------
+
+template <typename MODEL, typename OBS>
+void Observer<MODEL, OBS>::updateObserver(const eckit::Configuration & cdaConfig) {
+  for (size_t jj = 0; jj < getvals_.size(); ++jj) {
+    getvals_[jj]->updateGetVals(cdaConfig);
+  }
+  qcflags_->zeroAppended();
+  obserrfilter_->readAppended("ObsError");
+  Log::trace() << "Observer obs error appended" << std::endl;
 }
 
 // -----------------------------------------------------------------------------

@@ -21,7 +21,7 @@ namespace qg {
 
 InterpolatorQG::InterpolatorQG(const eckit::Configuration &, const GeometryQG & grid,
                                const std::vector<double> & lats, const std::vector<double> & lons)
-  : nlevs_(grid.levels()), nlocs_(lats.size()), locs_(2 * nlocs_)
+  : grid_(grid), nlocs_(lats.size()), locs_(2 * nlocs_)
 {
   ASSERT(lats.size() == lons.size());
   for (size_t jj = 0; jj < nlocs_; ++jj) {
@@ -33,6 +33,12 @@ InterpolatorQG::InterpolatorQG(const eckit::Configuration &, const GeometryQG & 
 // -----------------------------------------------------------------------------
 
 InterpolatorQG::~InterpolatorQG() {}
+
+// -----------------------------------------------------------------------------
+
+void InterpolatorQG::preprocess(StateQG &) {}
+void InterpolatorQG::preprocess(IncrementQG &) {}
+void InterpolatorQG::preprocessAD(IncrementQG &) {}
 
 // -----------------------------------------------------------------------------
 
@@ -55,8 +61,9 @@ void InterpolatorQG::apply(const oops::Variables & vars, const IncrementQG & dx,
 void InterpolatorQG::apply(const oops::Variables & vars, const FieldsQG & flds,
                            const std::vector<bool> & mask,
                            std::vector<double> & values) const {
+  const size_t nlevs = grid_.levels();
   ASSERT(mask.size() == nlocs_);
-  ASSERT(values.size() == vars.size() * nlevs_ * nlocs_);
+  ASSERT(values.size() == vars.size() * nlevs * nlocs_);
 
   size_t nout = 0;
   std::vector<double> locs;
@@ -67,22 +74,19 @@ void InterpolatorQG::apply(const oops::Variables & vars, const FieldsQG & flds,
       ++nout;
     }
   }
-  const size_t nvals = vars.size() * nlevs_ * nout;
+  const size_t nvals = vars.size() * nlevs * nout;
   std::vector<double> tmp(nvals);
 
   qg_fields_getvals_f90(flds.toFortran(), vars, nout, locs[0], nvals, tmp[0]);
 
-  size_t ival = 0;
+  // Restructure data: fill unmasked array values with masked data from tmp
+  size_t itmp = 0;
   for (size_t jv = 0; jv < vars.size(); ++jv) {
-    const size_t jvStart = jv * nlevs_ * nout;
-    for (size_t jl = 0; jl < nlevs_; ++jl) {
-      size_t itmp = jvStart + jl;
-      for (size_t jj = 0; jj < nlocs_; ++jj) {
-        if (mask[jj]) {
-          values[ival] = tmp[itmp];
-          itmp += nlevs_;
+    for (size_t jj = 0; jj < nlocs_; ++jj) {
+      if (mask[jj]) {
+        for (size_t jl = 0; jl < nlevs; ++jl, ++itmp) {
+          values[jv * nlocs_ * nlevs + jj * nlevs + jl] = tmp[itmp];
         }
-        ++ival;
       }
     }
   }
@@ -93,8 +97,9 @@ void InterpolatorQG::apply(const oops::Variables & vars, const FieldsQG & flds,
 void InterpolatorQG::applyAD(const oops::Variables & vars, IncrementQG & dx,
                              const std::vector<bool> & mask,
                              const std::vector<double> & values) const {
+  const size_t nlevs = grid_.levels();
   ASSERT(mask.size() == nlocs_);
-  ASSERT(values.size() == vars.size() * nlevs_ * nlocs_);
+  ASSERT(values.size() == vars.size() * nlevs * nlocs_);
 
   size_t nout = 0;
   std::vector<double> locs;
@@ -105,20 +110,17 @@ void InterpolatorQG::applyAD(const oops::Variables & vars, IncrementQG & dx,
       ++nout;
     }
   }
-  const size_t nvals = vars.size() * nlevs_ * nout;
+  const size_t nvals = vars.size() * nlevs * nout;
   std::vector<double> tmp(nvals);
 
-  size_t ival = 0;
+  // (Adjoint of) Restructure data: fill unmasked array values with masked data from tmp
+  size_t itmp = 0;
   for (size_t jv = 0; jv < vars.size(); ++jv) {
-    const size_t jvStart = jv * nlevs_ * nout;
-    for (size_t jl = 0; jl < nlevs_; ++jl) {
-      size_t itmp = jvStart + jl;
-      for (size_t jj = 0; jj < nlocs_; ++jj) {
-        if (mask[jj]) {
-          tmp[itmp] = values[ival];
-          itmp += nlevs_;
+    for (size_t jj = 0; jj < nlocs_; ++jj) {
+      if (mask[jj]) {
+        for (size_t jl = 0; jl < nlevs; ++jl, ++itmp) {
+          tmp[itmp] = values[jv * nlocs_ * nlevs + jj * nlevs + jl];
         }
-        ++ival;
       }
     }
   }

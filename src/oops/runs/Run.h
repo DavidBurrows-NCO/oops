@@ -15,8 +15,9 @@
 #include <string>
 
 #include "eckit/config/YAMLConfiguration.h"
+#include "eckit/mpi/Comm.h"
 #include "eckit/runtime/Main.h"
-#include "oops/util/Timer.h"
+#include "oops/mpi/mpi.h"
 
 namespace oops {
   class Application;
@@ -31,18 +32,14 @@ class Run : public eckit::Main {
  public:
   Run(int argc, char** argv);
   virtual ~Run();
-  int execute(const Application &);
+  int execute(const Application &, const eckit::mpi::Comm & comm = oops::mpi::world());
 
  protected:
   const eckit::Configuration & config() const {return *config_;}
 
  private:
   bool is_print_help_only_ = false;
-  bool is_validate_only_ = false;
-  bool validate_ = true;
-  std::string output_json_schema_path_ = "";
   std::unique_ptr<const eckit::YAMLConfiguration> config_;
-  std::unique_ptr<util::Timer> timer_;
 };
 
 // -----------------------------------------------------------------------------

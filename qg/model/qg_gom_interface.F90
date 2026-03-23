@@ -8,7 +8,6 @@
 
 module qg_gom_interface
 
-use atlas_module, only: atlas_field
 use fckit_configuration_module, only: fckit_configuration
 use iso_c_binding
 use datetime_mod
@@ -24,30 +23,29 @@ private
 contains
 ! ------------------------------------------------------------------------------
 !> Setup GOM
-subroutine qg_gom_setup_c(c_key_self,c_locs,c_vars,nlevs) bind(c,name='qg_gom_setup_f90')
+subroutine qg_gom_setup_c(c_key_self,c_npaths,c_vars,nlevs) bind(c,name='qg_gom_setup_f90')
 
 implicit none
 
 ! Passed variables
 integer(c_int),intent(inout) :: c_key_self !< GOM
-type(c_ptr),value,intent(in) :: c_locs     !< Locations
+integer(c_int),intent(in)    :: c_npaths   !< Number of paths along which all variables
+                                           !< will be interpolated
 type(c_ptr),value,intent(in) :: c_vars     !< Variables
 integer(c_int),intent(in)    :: nlevs
 
 ! Local variables
 type(qg_gom),pointer :: self
-type(qg_locs) :: locs
 type(oops_variables) :: vars
 
 ! Interface
 call qg_gom_registry%init()
 call qg_gom_registry%add(c_key_self)
 call qg_gom_registry%get(c_key_self,self)
-locs = qg_locs(c_locs)
 vars = oops_variables(c_vars)
 
 ! Call Fortran
-call qg_gom_setup(self,locs,vars,nlevs)
+call qg_gom_setup(self,c_npaths,vars,nlevs)
 
 end subroutine qg_gom_setup_c
 ! ------------------------------------------------------------------------------
@@ -113,35 +111,42 @@ call qg_gom_copy(self,other)
 
 end subroutine qg_gom_copy_c
 ! ------------------------------------------------------------------------------
-subroutine qg_gom_fill_c(c_key, c_nloc, c_indx, c_nval, c_vals) bind(c, name="qg_gom_fill_f90")
+subroutine qg_gom_fill_c(c_key, lvar, c_var, c_nloc, c_indx, c_nlev, c_vals) &
+  bind(c, name="qg_gom_fill_f90")
 implicit none
 integer(c_int), intent(in) :: c_key
+integer(c_int), intent(in) :: lvar
+character(kind=c_char, len=1), intent(in) :: c_var(lvar+1)
 integer(c_int), intent(in) :: c_nloc
 integer(c_int), intent(in) :: c_indx(c_nloc)
-integer(c_int), intent(in) :: c_nval
-real(c_double), intent(in) :: c_vals(c_nval)
+integer(c_int), intent(in) :: c_nlev
+real(c_double), intent(in) :: c_vals(c_nlev, c_nloc)
 
 type(qg_gom), pointer :: self
 
 call qg_gom_registry%get(c_key,self)
 
-call qg_gom_fill(self, c_nloc, c_indx, c_nval, c_vals)
+call qg_gom_fill(self, lvar, c_var, c_nloc, c_indx, c_nlev, c_vals)
 
 end subroutine qg_gom_fill_c
+
 ! ------------------------------------------------------------------------------
-subroutine qg_gom_fillad_c(c_key, c_nloc, c_indx, c_nval, c_vals) bind(c, name="qg_gom_fillad_f90")
+subroutine qg_gom_fillad_c(c_key, lvar, c_var, c_nloc, c_indx, c_nlev, c_vals) &
+  bind(c, name="qg_gom_fillad_f90")
 implicit none
 integer(c_int), intent(in) :: c_key
+integer(c_int), intent(in) :: lvar
+character(kind=c_char, len=1), intent(in) :: c_var(lvar+1)
 integer(c_int), intent(in) :: c_nloc
 integer(c_int), intent(in) :: c_indx(c_nloc)
-integer(c_int), intent(in) :: c_nval
-real(c_double), intent(inout) :: c_vals(c_nval)
+integer(c_int), intent(in) :: c_nlev
+real(c_double), intent(inout) :: c_vals(c_nlev, c_nloc)
 
 type(qg_gom),pointer :: self
 
 call qg_gom_registry%get(c_key, self)
 
-call qg_gom_fillad(self, c_nloc, c_indx, c_nval, c_vals)
+call qg_gom_fillad(self, lvar, c_var, c_nloc, c_indx, c_nlev, c_vals)
 
 end subroutine qg_gom_fillad_c
 ! ------------------------------------------------------------------------------
@@ -213,7 +218,6 @@ real(c_double),intent(in) :: c_zz       !< Multiplier
 
 ! Local variables
 type(qg_gom),pointer :: self
-integer :: jo,jv
 
 ! Interface
 call qg_gom_registry%get(c_key_self,self)
@@ -423,6 +427,9 @@ vars = oops_variables(c_vars)
 ! Call Fortran
 call qg_gom_read_file(self,vars,f_conf)
 
+! Release memory
+call f_conf%final()
+
 end subroutine qg_gom_read_file_c
 ! ------------------------------------------------------------------------------
 !> Write GOM to file
@@ -444,6 +451,9 @@ call qg_gom_registry%get(c_key_self,self)
 
 ! Call Fortran
 call qg_gom_write_file(self,f_conf)
+
+! Release memory
+call f_conf%final()
 
 end subroutine qg_gom_write_file_c
 ! ------------------------------------------------------------------------------
@@ -469,6 +479,9 @@ locs = qg_locs(c_locs)
 
 ! Call Fortran
 call qg_gom_analytic_init(self,locs,f_conf)
+
+! Release memory
+call f_conf%final()
 
 end subroutine qg_gom_analytic_init_c
 ! ------------------------------------------------------------------------------

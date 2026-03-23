@@ -39,7 +39,7 @@ class Test : public Application {
  public:
   explicit Test(const eckit::mpi::Comm & comm = oops::mpi::world()) : Application(comm) {}
   virtual ~Test() {}
-  int execute(const eckit::Configuration & config, bool validate) const override;
+  int execute(const eckit::Configuration & config) const override;
  private:
   virtual void register_tests() const = 0;
   virtual std::string testid() const = 0;
@@ -50,13 +50,13 @@ class Test : public Application {
 
 // -----------------------------------------------------------------------------
 
-int Test::execute(const eckit::Configuration & config, bool validate) const {
+int Test::execute(const eckit::Configuration & config) const {
 // Setup configuration for tests
   test::TestEnvironment::getInstance().setup(config);
 
 // Generate the argc and argv arguments for unit_test_main(...)
   int argc = 1;
-  char * argv[argc];
+  std::vector<char*> argv(argc);
   char dummy[] = "abcde";
   argv[0] = dummy;
 
@@ -64,7 +64,7 @@ int Test::execute(const eckit::Configuration & config, bool validate) const {
   Log::trace() << "Registering the unit tests" << std::endl;
   register_tests();
   Log::trace() << "Running the unit tests" << std::endl;
-  int result = eckit::testing::run_tests(argc, argv, false);
+  int result = eckit::testing::run_tests(argc, argv.data(), false);
   Log::trace() << "Finished running the unit tests" << std::endl;
   Log::error() << "Finished running the unit tests, result = " << result << std::endl;
 

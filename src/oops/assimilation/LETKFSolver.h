@@ -1,5 +1,5 @@
 /*
- * (C) Copyright 2020 UCAR.
+ * (C) Copyright 2020-2025 UCAR.
  *
  * This software is licensed under the terms of the Apache Licence Version 2.0
  * which can be obtained at http://www.apache.org/licenses/LICENSE-2.0.
@@ -10,23 +10,28 @@
 #define OOPS_ASSIMILATION_LETKFSOLVER_H_
 
 #include <Eigen/Dense>
+#include <Eigen/Sparse>
 #include <cfloat>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <vector>
 
+#include "oops/assimilation/ETKFLinearAlgebra.h"
 #include "oops/assimilation/LocalEnsembleSolver.h"
 #include "oops/base/Departures.h"
 #include "oops/base/DeparturesEnsemble.h"
 #include "oops/base/Geometry.h"
-#include "oops/base/IncrementEnsemble4D.h"
+#include "oops/base/IncrementSet.h"
 #include "oops/base/ObsErrors.h"
 #include "oops/base/ObsLocalizations.h"
 #include "oops/base/ObsSpaces.h"
+#include "oops/base/StateSet.h"
 #include "oops/interface/GeometryIterator.h"
 #include "oops/util/Logger.h"
 
 namespace oops {
+  class Variables;
 
 /// Local Ensemble Tranform Kalman Filter solver
 /*!
@@ -40,166 +45,252 @@ namespace oops {
  * filter. Physica D: Nonlinear Phenomena, 230(1-2), 112-126.
  */
 template <typename MODEL, typename OBS>
-class LETKFSolver : public LocalEnsembleSolver<MODEL, OBS> {
+class DeterministicLETKF : public LocalEnsembleSolver<MODEL, OBS> {
   typedef Departures<OBS>             Departures_;
   typedef DeparturesEnsemble<OBS>     DeparturesEnsemble_;
   typedef Geometry<MODEL>             Geometry_;
   typedef GeometryIterator<MODEL>     GeometryIterator_;
-  typedef IncrementEnsemble4D<MODEL>  IncrementEnsemble4D_;
+  typedef IncrementSet<MODEL>         IncrementSet_;
+  typedef ObsError<OBS>               ObsError_;
   typedef ObsErrors<OBS>              ObsErrors_;
   typedef ObsLocalizations<MODEL, OBS> ObsLocalizations_;
   typedef ObsSpaces<OBS>              ObsSpaces_;
-  typedef State4D<MODEL>              State4D_;
+  typedef StateSet<MODEL>             StateSet_;
 
  public:
-  static const std::string classname() {return "oops::LETKFSolver";}
+  static const std::string classname() {return "oops::DeterministicLETKF";}
 
-  LETKFSolver(ObsSpaces_ &, const Geometry_ &, const eckit::Configuration &, size_t,
-              const State4D_ &);
+  DeterministicLETKF(ObsSpaces_ &,
+                     const Geometry_ &,
+                     const eckit::Configuration &,
+                     size_t,
+                     const StateSet_ &,
+                     const Variables &);
 
   /// KF update + posterior inflation at a grid point location (GeometryIterator_)
-  void measurementUpdate(const IncrementEnsemble4D_ &,
-                         const GeometryIterator_ &, IncrementEnsemble4D_ &) override;
+  void measurementUpdate(const Eigen::VectorXd &,
+                         const ObsErrors_ &,
+                         const Departures_ &,
+                         const IncrementSet_ &,
+                         const GeometryIterator_ &,
+                         IncrementSet_ &) override;
+
 
  protected:
   /// Computes weights for ensemble update with local observations
   /// \param[in] omb      Observation departures (nlocalobs)
   /// \param[in] Yb       Ensemble perturbations (nens, nlocalobs)
-  /// \param[in] invvarR  Inverse of observation error variances (nlocalobs)
-  virtual void computeWeights(const Eigen::VectorXd & omb, const Eigen::MatrixXd & Yb,
-                              const Eigen::VectorXd & invvarR);
+  /// \param[in] R        Observation error covariances (nlocalobs, nlocalobs)
+
+  void computeWeights(const Eigen::VectorXd & omb,
+                      const Eigen::MatrixXf & Yb,
+                      const ObsErrors_ & R);
+
+  /// Computes weights for ensemble update with local observations
+  /// for a given set of projection matrices
+  /// \param[in] omb                 Observation departures (nlocalobs)
+  /// \param[in] Yb                  Ensemble perturbations (nens, nlocalobs)
+  /// \param[in] YbRinvYbpI          Matrix equal to Y^T R^-1 Y + (nens-1)/infl I (nens, nens)
+  /// \param[in] YbRinv              Observation perturbations minus original ensemble hofx
+  ///                                perturbations multiplying inverse R (nens, nlocalobs)
+  /// \param[in] R                   Observation error covariances (nlocalobs, nlocalobs)
+  /// \param[in] excludedProjection  Projection matrix for the excluded
+  ///                                subensemble members for cross validation (nens, nhat)
+  /// \param[in] includedProjection  Projection matrix for the included
+  ///                                subensemble members for cross validation (nens, nens)
+  /// \param[in] computeMeanWeights  Boolean to compute mean weights matrix wa_
+  virtual void computeWeights(const Eigen::VectorXd & omb,
+                              const Eigen::MatrixXf & Yb,
+                              const Eigen::MatrixXf & YbRinvYbpI,
+                              const Eigen::MatrixXf & YbRinv,
+                              const ObsErrors_ & R,
+                              const Eigen::SparseMatrix<float> & excludedProjection,
+                              const Eigen::SparseMatrix<float> & includedProjection,
+                              const bool computeMeanWeights);
+
+  /// Computes localised YbRinv and YbRinvYbpI
+  /// \param[in]  local_Yb_mat_f     Localised ensemble perturbations (nens, nlocalobs)
+  /// \param[in]  R                  Observation error covariances (nlocalobs, nlocalobs)
+  /// \param[out] YbRinv             Observation perturbations minus original ensemble hofx
+  ///                                perturbations multiplying inverse R (nens, nlocalobs)
+  /// \param[out] YbRinvYbpI         Matrix equal to Y^T R^-1 Y + (nens-1)/infl I
+  ///                                (nens, nens)
+  const std::tuple<Eigen::MatrixXf, Eigen::MatrixXf>
+        computeYbRinvMatrices(const Eigen::MatrixXf & local_Yb_mat_f,
+                              const ObsErrors_ & R);
 
   /// Applies weights and adds posterior inflation
-  virtual void applyWeights(const IncrementEnsemble4D_ &, IncrementEnsemble4D_ &,
+  virtual void applyWeights(const IncrementSet_ &,
+                            IncrementSet_ &,
                             const GeometryIterator_ &);
 
-  Eigen::MatrixXd Wa_;  // transformation matrix for ens. perts. Xa=Xf*Wa
-  Eigen::VectorXd wa_;  // transformation matrix for ens. mean xa=xf*wa
-
-  // eigen solver matrices
-  Eigen::VectorXd eival_;
-  Eigen::MatrixXd eivec_;
+  Eigen::MatrixXf Wa_;  // transformation matrix for ens. perts. Xa=Xf*Wa
+  Eigen::VectorXf wa_;  // transformation matrix for ens. mean xa=xf*wa
 
   const size_t nens_;   // ensemble size
+  bool fortranETKF_;
+  const bool useSVD_;
 };
 
 // -----------------------------------------------------------------------------
 
 template <typename MODEL, typename OBS>
-LETKFSolver<MODEL, OBS>::LETKFSolver(ObsSpaces_ & obspaces, const Geometry_ & geometry,
-                                     const eckit::Configuration & config, size_t nens,
-                                     const State4D_ & xbmean)
-  : LocalEnsembleSolver<MODEL, OBS>(obspaces, geometry, config, nens, xbmean),
-    nens_(nens)
-{
-  Log::trace() << "LETKFSolver<MODEL, OBS>::create starting" << std::endl;
+DeterministicLETKF<MODEL, OBS>::DeterministicLETKF(ObsSpaces_ & obspaces,
+                                                   const Geometry_ & geometry,
+                                                   const eckit::Configuration & config, size_t nens,
+                                                   const StateSet_ & xbmean,
+                                                   const Variables & incvars)
+  : LocalEnsembleSolver<MODEL, OBS>(obspaces, geometry, config, nens, xbmean, incvars),
+    nens_(nens),
+    fortranETKF_(config.getBool("local ensemble DA.fortran ETKF", false)),
+    useSVD_(this->svdRequested(config)) {
+  Log::trace() << "DeterministicLETKF<MODEL, OBS>::create starting" << std::endl;
   Log::info() << "Using EIGEN implementation of LETKF" << std::endl;
 
   // pre-allocate transformation matrices
   Wa_.resize(nens_, nens_);
   wa_.resize(nens_);
 
-  // pre-allocate eigen sovler matrices
-  eival_.resize(nens_);
-  eivec_.resize(nens_, nens_);
-  Log::trace() << "LETKFSolver<MODEL, OBS>::create done" << std::endl;
-}
+  const eckit::LocalConfiguration localEnsConfig = config.getSubConfiguration("local ensemble DA");
+  this->doCrossValidation = localEnsConfig.has("cross validation");
 
-// -----------------------------------------------------------------------------
-
-template <typename MODEL, typename OBS>
-void LETKFSolver<MODEL, OBS>::measurementUpdate(const IncrementEnsemble4D_ & bkg_pert,
-                                                const GeometryIterator_ & i,
-                                                IncrementEnsemble4D_ & ana_pert) {
-  util::Timer timer(classname(), "measurementUpdate");
-
-  // create the local subset of observations
-  Departures_ locvector(this->obspaces_);
-  locvector.ones();
-  this->obsloc().computeLocalization(i, locvector);
-  locvector.mask(*(this->invVarR_));
-  Eigen::VectorXd local_omb_vec = this->omb_.packEigen(locvector);
-
-  if (local_omb_vec.size() == 0) {
-    // no obs. so no need to update Wa_ and wa_
-    // ana_pert[i]=bkg_pert[i]
-    this->copyLocalIncrement(bkg_pert, i, ana_pert);
-  } else {
-    // if obs are present do normal KF update
-    // create local Yb
-    Eigen::MatrixXd local_Yb_mat = this->Yb_.packEigen(locvector);
-    // create local obs errors
-    Eigen::VectorXd local_invVarR_vec = this->invVarR_->packEigen(locvector);
-    // and apply localization
-    Eigen::VectorXd localization = locvector.packEigen(locvector);
-    local_invVarR_vec.array() *= localization.array();
-    computeWeights(local_omb_vec, local_Yb_mat, local_invVarR_vec);
-    applyWeights(bkg_pert, ana_pert, i);
+  if (this->doCrossValidation) {
+    Log::trace() << "DeterministicLETKF<MODEL, OBS>::constructSubensembleSplitter starting"
+                 << std::endl;
+    const eckit::LocalConfiguration crossValidationConfig = localEnsConfig.getSubConfiguration(
+                                                            "cross validation");
+    this->SubensembleSplitter_ = std::make_unique<oops::SubensembleSplitter>(this->nens_,
+                                                                            crossValidationConfig);
+    this->SubensembleSplitter_->split();
+    this->nsubens_ = crossValidationConfig.getUnsigned("number of subensembles");
+    Log::trace() << "DeterministicLETKF<MODEL, OBS>::constructSubensembleSplitter done"
+                 << std::endl;
   }
+
+  Log::trace() << "DeterministicLETKF<MODEL, OBS>::create done" << std::endl;
 }
 
 // -----------------------------------------------------------------------------
 
 template <typename MODEL, typename OBS>
-void LETKFSolver<MODEL, OBS>::computeWeights(const Eigen::VectorXd & dy,
-                                             const Eigen::MatrixXd & Yb,
-                                             const Eigen::VectorXd & diagInvR ) {
+void DeterministicLETKF<MODEL, OBS>::measurementUpdate(const Eigen::VectorXd & local_omb_vec,
+                                                       const ObsErrors_ & R,
+                                                       const Departures_ & locvector,
+                                                       const IncrementSet_ & bkg_pert,
+                                                       const GeometryIterator_ & i,
+                                                       IncrementSet_ & ana_pert) {
+  const Eigen::MatrixXf local_Yb_mat_f = (this->Yb_)->packEigen(locvector);
+  if (this->doCrossValidation) {
+    this->Wa_.setZero();
+    const std::tuple<Eigen::MatrixXf, Eigen::MatrixXf>
+    ETKFCoreMatrices = this->computeYbRinvMatrices(local_Yb_mat_f, R);
+    const Eigen::MatrixXf & YbRinv = std::get<0>(ETKFCoreMatrices);
+    const Eigen::MatrixXf & YbRinvYbpI = std::get<1>(ETKFCoreMatrices);
+    const bool modulated = false;
+
+    for (size_t isubens = 0; isubens < (this->nsubens_); ++isubens) {
+      const std::tuple<Eigen::SparseMatrix<float>, Eigen::SparseMatrix<float>, std::vector<size_t>>
+      projectionMatrices = this->SubensembleSplitter_->getProjectionMatrices(isubens, modulated);
+      const Eigen::SparseMatrix<float> & excludedProjection = std::get<0>(projectionMatrices);
+      const Eigen::SparseMatrix<float> & includedProjection = std::get<1>(projectionMatrices);
+      this->computeWeights(local_omb_vec, local_Yb_mat_f, YbRinvYbpI, YbRinv, R,
+                           excludedProjection, includedProjection, (isubens == 0));
+      }
+  } else {
+    this->computeWeights(local_omb_vec, local_Yb_mat_f, R);
+  }
+  this->applyWeights(bkg_pert, ana_pert, i);
+}
+
+// -----------------------------------------------------------------------------
+template <typename MODEL, typename OBS>
+void DeterministicLETKF<MODEL, OBS>::computeWeights(const Eigen::VectorXd & dy,
+                                                    const Eigen::MatrixXf & Yb,
+                                                    const ObsErrors_ & R) {
   // compute transformation matrix, save in Wa_, wa_
   // uses C++ eigen interface
   // implements LETKF from Hunt et al. 2007
   util::Timer timer(classname(), "computeWeights");
 
-  const LocalEnsembleSolverInflationParameters & inflopt = this->options_.infl;
+  const float infl = this->inflopt_.getFloat("mult", 1.0);
 
-  // fill in the work matrix
-  // work = Y^T R^-1 Y + (nens-1)/infl I
-  const double infl = inflopt.mult;
-  Eigen::MatrixXd work = Yb*(diagInvR.asDiagonal()*Yb.transpose());
-  work.diagonal() += Eigen::VectorXd::Constant(nens_, (nens_-1)/infl);
+  if (fortranETKF_) {
+    // cast eigen<double> to eigen<float>
+    const Eigen::VectorXf dy_f = dy.cast<float>();
+    const Eigen::VectorXd invVarR = R.local_invVarR();
+    const Eigen::VectorXf invVarR_f = invVarR.cast<float>();
 
-  // eigenvalues and eigenvectors of the above matrix
-  Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(work);
-  eival_ = es.eigenvalues().real();
-  eivec_ = es.eigenvectors().real();
-
-  // Pa   = [ Yb^T R^-1 Yb + (nens-1)/infl I ] ^-1
-  work = eivec_ * eival_.cwiseInverse().asDiagonal() * eivec_.transpose();
-
-  // Wa = sqrt[ (nens-1) Pa ]
-  Wa_ = eivec_
-      * ((nens_-1) * eival_.array().inverse()).sqrt().matrix().asDiagonal()
-      * eivec_.transpose();
-
-  // wa = Pa Yb^T R^-1 dy
-  wa_ = work * (Yb * (diagInvR.asDiagonal()*dy));
+    // call into GSI interface to compute Wa and wa
+    const int nobsl = dy.size();
+    const int getkf_inflation = 0;
+    const int denkf = 0;
+    const int getkf = 0;
+    const int neigv = 1;
+    letkf_core_f90(nobsl, Yb.data(), Yb.data(), dy_f.data(),
+                   this->wa_.data(), this->Wa_.data(),
+                   invVarR_f.data(), this->nens_, neigv,
+                   getkf_inflation, denkf, getkf, infl);
+  } else {
+    oops::detLETKF_computeWeights(dy.cast<float>(), Yb, R, (nens_ - 1) / infl, useSVD_, wa_, Wa_);
+  }
 }
 
 // -----------------------------------------------------------------------------
 
 template <typename MODEL, typename OBS>
-void LETKFSolver<MODEL, OBS>::applyWeights(const IncrementEnsemble4D_ & bkg_pert,
-                                           IncrementEnsemble4D_ & ana_pert,
-                                           const GeometryIterator_ & i) {
-  // applies Wa_, wa_
+void DeterministicLETKF<MODEL, OBS>::computeWeights(const Eigen::VectorXd & dy,
+                                                    const Eigen::MatrixXf & Yb,
+                                                    const Eigen::MatrixXf & YbRinvYbpI,
+                                                    const Eigen::MatrixXf & YbRinv,
+                                                    const ObsErrors_ & R,
+                                                    const Eigen::SparseMatrix<float> &
+                                                    excludedProjection,
+                                                    const Eigen::SparseMatrix<float> &
+                                                    includedProjection,
+                                                    const bool computeMeanWeights ) {
+    // compute transformation matrix, save in Wa_, wa_
+    // uses C++ eigen interface
+    // implements LETKF from Hunt et al. 2007
+    util::Timer timer(classname(), "computeWeights");
+
+  const float infl = this->inflopt_.getFloat("mult", 1.0);
+
+  oops::detGETKF_computeWeights(
+      dy.cast<float>(), Yb, YbRinvYbpI, YbRinv, Yb, R, infl,
+      excludedProjection, includedProjection, computeMeanWeights, wa_, Wa_);
+}
+
+// -----------------------------------------------------------------------------
+
+template <typename MODEL, typename OBS>
+const std::tuple<Eigen::MatrixXf, Eigen::MatrixXf>
+DeterministicLETKF<MODEL, OBS>::computeYbRinvMatrices(const Eigen::MatrixXf & local_Yb_mat_f,
+                                                      const ObsErrors_ & R) {
+  // Pre-calculate YbRinv and YbRinvYbpI
+  const float infl = this->inflopt_.getFloat("mult", 1.0);
+  const size_t nhat = this->nens_ - (this->nens_/this->nsubens_);
+  const float scale = (nhat - 1) / infl;
+
+  const Eigen::MatrixXf YbRinv = oops::ETKF_YbRinv(local_Yb_mat_f, R);
+  const Eigen::MatrixXf YbRinvYbpI = oops::ETKF_YbRinvYbpI(local_Yb_mat_f, YbRinv, scale);
+
+  return std::make_tuple(YbRinv, YbRinvYbpI);
+}
+
+// -----------------------------------------------------------------------------
+
+template <typename MODEL, typename OBS>
+void DeterministicLETKF<MODEL, OBS>::applyWeights(const IncrementSet_ & bkg_pert,
+                                                  IncrementSet_ & ana_pert,
+                                                  const GeometryIterator_ & i) {
   util::Timer timer(classname(), "applyWeights");
 
-  // loop through analysis times and ens. members
-  for (size_t itime=0; itime < bkg_pert[0].size(); ++itime) {
-    // make grid point forecast pert ensemble array
-    Eigen::MatrixXd Xb;
-    bkg_pert.packEigen(Xb, i, itime);
-
-    // postmulptiply
-    Eigen::VectorXd xa = Xb*wa_;   // ensemble mean update
-    Eigen::MatrixXd Xa = Xb*Wa_;   // ensemble perturbation update
-
-    // posterior inflation if rtps and rttp coefficients belong to (0,1]
-    this->posteriorInflation(Xb, Xa);
-
-    // assign Xa to ana_pert
-    Xa = Xa.colwise() + xa;
-    ana_pert.setEigen(Xa, i, itime);
-  }
+  oops::detETKF_applyWeights<MODEL>(bkg_pert,
+                                    ana_pert,
+                                    i,
+                                    this->wa_,
+                                    this->Wa_,
+                                    this->inflopt_);
 }
 
 // -----------------------------------------------------------------------------

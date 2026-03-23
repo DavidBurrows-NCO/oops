@@ -17,16 +17,20 @@
 #include "eckit/config/Configuration.h"
 
 #include "oops/base/Variables.h"
+#include "oops/qg/ObsDataQG.h"
+#include "oops/qg/ObsSpaceQG.h"
 #include "oops/util/abor1_cpp.h"
 #include "oops/util/Printable.h"
 
-#include "oops/qg/ObsSpaceQG.h"
+namespace oops {
+template <typename OBS> class Locations;
+}
 
 namespace qg {
 class GomQG;
-class LocationsQG;
 class ObsBias;
 class ObsVecQG;
+struct QgObsTraits;
 
 // -----------------------------------------------------------------------------
 /// Base class for observation operators
@@ -34,14 +38,18 @@ class ObsVecQG;
 class ObsOpBaseQG : public util::Printable,
                     private boost::noncopyable {
  public:
+  typedef ObsDataQG<int>  QCFlags_;
+  typedef oops::Locations<QgObsTraits> Locations_;
+
   ObsOpBaseQG() = default;
 
 /// Obs Operator
-  virtual void simulateObs(const GomQG &, ObsVecQG &, const ObsBias &) const = 0;
+  virtual void simulateObs(const GomQG &, ObsVecQG &, const ObsBias &,
+                           const QCFlags_ &) const = 0;
 
 /// Other
   virtual const oops::Variables & requiredVars() const = 0;  // Required from Model
-  virtual std::unique_ptr<LocationsQG> locations() const = 0;
+  virtual Locations_ locations() const = 0;
 
  private:
   virtual void print(std::ostream &) const = 0;

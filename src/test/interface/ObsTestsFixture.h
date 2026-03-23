@@ -32,29 +32,34 @@ class ObsTestsFixture : private boost::noncopyable {
 
  public:
   /// accessors to observation window
-  static const util::DateTime & tbgn() {return *getInstance().tbgn_;}
-  static const util::DateTime & tend() {return *getInstance().tend_;}
+  static const util::TimeWindow & timeWindow() {return *getInstance().timeWindow_;}
   /// accessor to a jj-th obs type config
   static eckit::LocalConfiguration & config(size_t jj) {return getInstance().configs_.at(jj);}
   /// accessor to a all obs spaces
   static ObsSpaces_ & obspace()        {return *getInstance().ospaces_;}
-  static const eckit::mpi::Comm & comm()   {return getInstance().comm_;}
+  static const eckit::mpi::Comm & comm()   {return *getCommPointerInstance();}
 
   static void reset() {
     obspace().save();
     getInstance().ospaces_.reset();
-    getInstance().tend_.reset();
-    getInstance().tbgn_.reset();
+    getInstance().timeWindow_.reset();
+  }
+
+  /// \brief Set the communicator to be used by all obs spaces.
+  ///
+  /// To have an effect, this function must be called before the first call to any other member
+  /// function except comm().
+  static void setComm(const eckit::mpi::Comm &comm) {
+    getCommPointerInstance() = &comm;
   }
 
  private:
-  ObsTestsFixture(): comm_(oops::mpi::world()), tbgn_(), tend_(), ospaces_() {
-    tbgn_.reset(new util::DateTime(TestEnvironment::config().getString("window begin")));
-    tend_.reset(new util::DateTime(TestEnvironment::config().getString("window end")));
-    configs_ = TestEnvironment::config().getSubConfigurations("observations");
-    eckit::LocalConfiguration obsconfig =
-           TestEnvironment::config().getSubConfiguration("observations");
-    ospaces_.reset(new ObsSpaces_(obsconfig, comm_, *tbgn_, *tend_));
+  ObsTestsFixture(): timeWindow_(), ospaces_() {
+    const eckit::LocalConfiguration conf(TestEnvironment::config());
+    timeWindow_.reset(new util::TimeWindow(eckit::LocalConfiguration(conf, "time window")));
+    configs_ = conf.getSubConfigurations("observations");
+    eckit::LocalConfiguration obsconfig(conf, "observations");
+    ospaces_.reset(new ObsSpaces_(obsconfig, *getCommPointerInstance(), *timeWindow_));
   }
 
   ~ObsTestsFixture() {}
@@ -64,9 +69,12 @@ class ObsTestsFixture : private boost::noncopyable {
     return theObsTestsFixture;
   }
 
-  const eckit::mpi::Comm & comm_;
-  std::unique_ptr<const util::DateTime> tbgn_;
-  std::unique_ptr<const util::DateTime> tend_;
+  static const eckit::mpi::Comm *& getCommPointerInstance() {
+    static const eckit::mpi::Comm * theCommPointer = &oops::mpi::world();
+    return theCommPointer;
+  }
+
+  std::unique_ptr<const util::TimeWindow> timeWindow_;
   std::vector<eckit::LocalConfiguration> configs_;
   std::unique_ptr<ObsSpaces_> ospaces_;
 };

@@ -53,6 +53,15 @@ void datetime_string_f(const util::DateTime * dd, char cstr[21]) {
 
 // -----------------------------------------------------------------------------
 
+void datetime_string_io_f(const util::DateTime * dd, char cstr[17]) {
+  const std::string ss(dd->toStringIO());
+  ASSERT(ss.length() < 17);
+//  snprintf(cstr, sizeof(cstr), ss.c_str());
+  std::strcpy(cstr, ss.c_str());
+}
+
+// -----------------------------------------------------------------------------
+
 void datetime_to_yyyymmddhhmmss_f(const util::DateTime *dt,
                                   int & year, int & month, int & day,
                                   int & hour, int & minute, int & second) {
@@ -106,5 +115,17 @@ void push_to_datetime_vector_f(std::vector<util::DateTime> *vec,
     vec->push_back(*dt);
   }
 // -----------------------------------------------------------------------------
+
+void datetime_format_string_f(const char str[], util::DateTime * dd,
+                              char newstr[], const int & bufsize) {
+  const std::string s(str);
+  std::string n;
+  n = dd->formatString(s);
+  strncpy(newstr, n.c_str(), bufsize);
+  newstr[bufsize - 1] = '\0';  // null termination
+}
+
+// -----------------------------------------------------------------------------
+
 
 }  // namespace util

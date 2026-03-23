@@ -10,18 +10,19 @@
 
 module datetime_mod
 
-use, intrinsic :: iso_c_binding
+use, intrinsic :: iso_c_binding, only: c_ptr, c_null_ptr, c_int, &
+     & c_int64_t, c_char, c_associated
 use string_f_c_mod  ! TODO: replace with fckit equivalent (in fckit_c_interop_module)
 use duration_mod
 
 implicit none
 private
 public datetime, datetime_create, datetime_set, datetime_delete, &
-     & assignment(=), c_f_datetime, f_c_datetime, datetime_to_string, &
+     & assignment(=), c_f_datetime, f_c_datetime, datetime_to_string, datetime_to_string_io, &
      & operator(<), operator(<=), operator(>=), operator(>), &
      & datetime_update, datetime_diff, f_c_push_to_datetime_vector, &
      & datetime_to_ifs, datetime_from_ifs, datetime_to_YYYYMMDDhhmmss, &
-     & datetime_seconds_since_jan1
+     & datetime_seconds_since_jan1, datetime_format_string
 
 !>  Derived type encapsulating a C++ DateTime pointer.
 
@@ -61,6 +62,7 @@ contains
 subroutine datetime_create(fstring, self)
 use fckit_log_module, only : fckit_log
 implicit none
+external abor1_ftn
 type(datetime), intent(out)  :: self
 character(len=*), intent(in) :: fstring
 character(kind=c_char,len=1), allocatable :: cstring(:)
@@ -85,6 +87,7 @@ end subroutine datetime_create
 
 subroutine datetime_delete(self)
 implicit none
+external abor1_ftn
 type(datetime), intent(inout) :: self
 
 if (c_associated(self%ptr)) then
@@ -168,6 +171,21 @@ call c_datetime_string(fdt%ptr, cstring)
 call c_f_string(cstring, fstring)
 
 end subroutine datetime_to_string
+
+!-------------------------------------------------------------------------------
+
+!> Get DateTime as string without : and -
+
+subroutine datetime_to_string_io(fdt, fstring)
+implicit none
+type(datetime), intent(in)      :: fdt
+character(len=*), intent(inout) :: fstring
+character(kind=c_char,len=1) :: cstring(17)
+
+call c_datetime_string_io(fdt%ptr, cstring)
+call c_f_string(cstring, fstring)
+
+end subroutine datetime_to_string_io
 
 !-------------------------------------------------------------------------------
 
@@ -292,6 +310,32 @@ subroutine f_c_push_to_datetime_vector(c_times, dt)
   type(datetime), intent(in)  :: dt
   call c_push_to_datetime_vector(c_times, dt%ptr)
 end subroutine f_c_push_to_datetime_vector
+
+!-------------------------------------------------------------------------------
+!> Format a string
+
+subroutine datetime_format_string(fstring, self)
+implicit none
+external abor1_ftn
+type(datetime), intent(inout) :: self
+character(len=*), intent(inout)  :: fstring
+character(kind=c_char,len=1), allocatable :: cstring(:)
+character(kind=c_char,len=1) :: cstring_new(2048)
+integer(kind=c_int) :: bufsize = 2048
+character(len=2048) :: fstring_new
+
+! Check that fstring is not too long
+if (len(trim(fstring)) > bufsize) &
+  call abor1_ftn('datetime_format_string: fstring too long')
+
+call f_c_string(trim(fstring), cstring)
+call c_datetime_format_string(cstring, self%ptr, cstring_new, bufsize)
+call c_f_string(cstring_new, fstring_new)
+
+! Replace incoming string
+fstring = trim(fstring_new)
+
+end subroutine datetime_format_string
 
 end module datetime_mod
 

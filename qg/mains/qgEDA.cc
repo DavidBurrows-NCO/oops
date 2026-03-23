@@ -6,6 +6,7 @@
  */
 
 #include "model/instantiateQgLocalizationFactory.h"
+#include "model/QgObsTraits.h"
 #include "model/QgTraits.h"
 #include "oops/runs/EnsembleApplication.h"
 #include "oops/runs/Run.h"
@@ -13,7 +14,7 @@
 
 int main(int argc,  char ** argv) {
   oops::Run run(argc, argv);
-  qg::instantiateQgLocalizationFactory();
+  qg::instantiateQgLocalizationFactory<qg::QgTraits>();
   oops::EnsembleApplication< oops::Variational<qg::QgTraits, qg::QgObsTraits> > eda;
   return run.execute(eda);
 }

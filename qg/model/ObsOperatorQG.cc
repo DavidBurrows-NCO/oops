@@ -18,14 +18,16 @@
 #include "model/ObsOpBaseQG.h"
 #include "model/ObsSpaceQG.h"
 #include "model/ObsVecQG.h"
+#include "model/QgObsTraitsFwd.h"
+#include "oops/base/Locations.h"
 #include "oops/base/Variables.h"
 
 namespace qg {
 
 // -----------------------------------------------------------------------------
 
-ObsOperatorQG::ObsOperatorQG(const ObsSpaceQG & os, const Parameters_ & params)
-  : oper_(ObsOpFactory::create(os, params.config))
+ObsOperatorQG::ObsOperatorQG(const ObsSpaceQG & os, const eckit::Configuration & conf)
+  : oper_(ObsOpFactory::create(os, conf))
 {}
 
 // -----------------------------------------------------------------------------
@@ -35,8 +37,9 @@ ObsOperatorQG::~ObsOperatorQG() {}
 // -----------------------------------------------------------------------------
 
 void ObsOperatorQG::simulateObs(const GomQG & gvals, ObsVecQG & yy, const ObsBias & bias,
+                                const QCFlags_ & qc_flags,
                                 ObsVecQG &, ObsDiagsQG &) const {
-  oper_->simulateObs(gvals, yy, bias);
+  oper_->simulateObs(gvals, yy, bias, qc_flags);
 }
 
 // -----------------------------------------------------------------------------
@@ -47,7 +50,7 @@ const oops::Variables & ObsOperatorQG::requiredVars() const {
 
 // -----------------------------------------------------------------------------
 
-std::unique_ptr<LocationsQG> ObsOperatorQG::locations() const {
+ObsOperatorQG::Locations_ ObsOperatorQG::locations() const {
   return oper_->locations();
 }
 

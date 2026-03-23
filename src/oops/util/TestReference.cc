@@ -21,12 +21,20 @@
 #include <utility>
 #include <vector>
 
-#include "eckit/config/LocalConfiguration.h"
+#if USE_BOOST_REGEX
+#include <boost/regex.hpp>
+#define REGEX_NAMESPACE boost
+#else
+#include <regex>
+#define REGEX_NAMESPACE std
+#endif
+
+#include "eckit/config/Configuration.h"
 #include "eckit/exception/Exceptions.h"
 
+#include "oops/mpi/mpi.h"
 #include "oops/util/LibOOPS.h"
 #include "oops/util/Logger.h"
-
 
 namespace oops {
 
@@ -91,10 +99,21 @@ namespace {
 // -----------------------------------------------------------------------------
 // -----------------------------------------------------------------------------
 
-void TestReference::initialise(const eckit::LocalConfiguration &conf)
+void TestReference::initialise(const eckit::Configuration &conf)
 {
   initCheck_ = true;
+  std::string mpi_pattern, mpi_size;
+  if (conf.has("mpi pattern")) {
+    mpi_pattern = conf.getString("mpi pattern");
+    mpi_size = std::to_string(oops::mpi::world().size());
+  }
+
   refFile_ = conf.getString("reference filename");
+  if (conf.has("mpi pattern")) {
+    refFile_  = REGEX_NAMESPACE::regex_replace(refFile_,
+                                               REGEX_NAMESPACE::regex(mpi_pattern),
+                                               mpi_size);
+  }
   oops::Log::info() << "[TestReference] Comparing to reference file: " << refFile_ << std::endl;
 
   tolRelativeFloat_ = conf.getDouble("float relative tolerance", 1.0e-6);
@@ -108,12 +127,22 @@ void TestReference::initialise(const eckit::LocalConfiguration &conf)
 
   if (conf.has("log output filename")) {
     outputFile_ = conf.getString("log output filename");
+    if (conf.has("mpi pattern")) {
+      outputFile_  = REGEX_NAMESPACE::regex_replace(outputFile_,
+                                                    REGEX_NAMESPACE::regex(mpi_pattern),
+                                                    mpi_size);
+    }
     LibOOPS::instance().teeOutput(outputFile_);
     oops::Log::info() << "[TestReference] Saving Log output to: " << outputFile_ << std::endl;
   }
 
   if (conf.has("test output filename")) {
     testFile_ = conf.getString("test output filename");
+    if (conf.has("mpi pattern")) {
+      testFile_  = REGEX_NAMESPACE::regex_replace(testFile_,
+                                                  REGEX_NAMESPACE::regex(mpi_pattern),
+                                                  mpi_size);
+    }
     oops::Log::info() << "[TestReference] Saving Test output to: " << testFile_ << std::endl;
   }
 }

@@ -25,9 +25,7 @@
 
 #include "model/FieldsQG.h"
 #include "model/GeometryQG.h"
-#include "model/GomQG.h"
 #include "model/IncrementQG.h"
-#include "model/LocationsQG.h"
 #include "model/ModelBias.h"
 #include "model/ModelQG.h"
 
@@ -73,6 +71,13 @@ StateQG::StateQG(const GeometryQG & resol, const StateQG & other)
 {
   ASSERT(fields_);
   oops::Log::trace() << "StateQG::StateQG created by interpolation." << std::endl;
+}
+// -----------------------------------------------------------------------------
+StateQG::StateQG(const oops::Variables & vars, const StateQG & other)
+  : fields_(new FieldsQG(*other.fields_, vars))
+{
+  ASSERT(fields_);
+  oops::Log::trace() << "StateQG::StateQG created by copying selected variables." << std::endl;
 }
 // -----------------------------------------------------------------------------
 StateQG::StateQG(const StateQG & other)

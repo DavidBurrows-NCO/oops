@@ -19,7 +19,6 @@
 #include "eckit/exception/Exceptions.h"
 
 #include "lorenz95/GomL95.h"
-#include "lorenz95/LocsL95.h"
 #include "lorenz95/Resolution.h"
 #include "oops/util/abor1_cpp.h"
 #include "oops/util/Logger.h"
@@ -62,9 +61,17 @@ void FieldL95::ones() {
   for (int jj = 0; jj < resol_; ++jj) x_[jj] = 1.0;
 }
 // -----------------------------------------------------------------------------
-void FieldL95::dirac(const FieldL95DiracParameters & parameters) {
+void FieldL95::sqrt() {
+  for (int jj = 0; jj < resol_; ++jj) {
+    if (x_[jj] < 0) throw eckit::Exception("FieldL95::sqrt(): element at index "
+                                           + std::to_string(jj) + " is negative");
+    x_[jj] = std::sqrt(x_[jj]);
+  }
+}
+// -----------------------------------------------------------------------------
+void FieldL95::dirac(const eckit::Configuration & config) {
 // Get Diracs position
-  const std::vector<int> ixdir = parameters.ixdir;
+  std::vector<int> ixdir(config.getIntVector("ixdir"));
 
 // Check
   ASSERT(ixdir.size() > 0);
@@ -77,20 +84,20 @@ void FieldL95::dirac(const FieldL95DiracParameters & parameters) {
   for (unsigned int jj = 0; jj < ixdir.size(); ++jj) x_[ixdir[jj]] = 1.0;
 }
 // -----------------------------------------------------------------------------
-void FieldL95::generate(const Field95GenerateParameters & parameters) {
+void FieldL95::generate(const eckit::Configuration & conf) {
   for (int jj = 0; jj < resol_; ++jj) x_[jj] = 0.0;
-  if (parameters.mean.value() != boost::none) {
-    const double zz = *parameters.mean.value();
+  if (conf.has("mean")) {
+    const double zz = conf.getDouble("mean");
     for (int jj = 0; jj < resol_; ++jj) x_[jj] = zz;
   }
-  if (parameters.sinus.value() != boost::none) {
-    const double zz = *parameters.sinus.value();
+  if (conf.has("sinus")) {
+    const double zz = conf.getDouble("sinus");
     const double pi = std::acos(-1.0);
     const double dx = 2.0 * pi / static_cast<double>(resol_);
     for (int jj = 0; jj < resol_; ++jj) x_[jj] += zz * std::sin(static_cast<double>(jj) * dx);
   }
-  if (parameters.dirac.value() != boost::none) {
-    const int ii = *parameters.dirac.value();
+  if (conf.has("dirac")) {
+    const int ii = conf.getInt("dirac");
     x_[ii] += 1.0;
   }
   oops::Log::trace() << "FieldL95::generate " << x_[28] << ", " << x_[29] << std::endl;
@@ -144,8 +151,8 @@ void FieldL95::schur(const FieldL95 & rhs) {
   for (int jj = 0; jj < resol_; ++jj) x_[jj] *= rhs.x_[jj];
 }
 // -----------------------------------------------------------------------------
-void FieldL95::random() {
-  util::NormalDistribution<double> xx(resol_, 0.0, 1.0, 1);
+void FieldL95::random(const size_t & seed) {
+  util::NormalDistribution<double> xx(resol_, 0.0, 1.0, seed);
   for (int jj = 0; jj < resol_; ++jj) x_[jj] = xx[jj];
 }
 // -----------------------------------------------------------------------------
@@ -162,7 +169,7 @@ void FieldL95::write(std::ofstream & fout) const {
 double FieldL95::rms() const {
   double zz = 0.0;
   for (int jj = 0; jj < resol_; ++jj) zz += x_[jj] * x_[jj];
-  zz = sqrt(zz/resol_);
+  zz = std::sqrt(zz/resol_);
   return zz;
 }
 // -----------------------------------------------------------------------------
